@@ -8,6 +8,7 @@ import '../models/device_type.dart';
 import '../models/device_status.dart';
 import '../core/result.dart';
 import '../models/custom_field.dart';
+import 'device_export.dart';
 
 class HtmlReportService {
   static Future<String> exportDevicesToHtml(List<Device> devices) async {
@@ -17,6 +18,9 @@ class HtmlReportService {
       for (var device in devices) {
         groupedDevices.putIfAbsent(device.status, () => []).add(device);
       }
+
+      final config = await loadFormConfigurationForExport();
+      final columns = buildExportColumns(devices, config: config);
 
       // 生成 HTML 內容
       final htmlContent = '''
@@ -149,22 +153,18 @@ class HtmlReportService {
       <table class="table-view">
         <thead>
           <tr>
-            <th>設備名稱</th>
-            <th>設備型號</th>
-            <th>序列號</th>
-            <th>設備類型</th>
-            <th>狀態</th>
+            ${columns.map((c) => '<th>${_escapeHtml(c.header)}</th>').join()}
           </tr>
         </thead>
         <tbody>
-          ${_generateTableRows(groupedDevices)}
+          ${_generateTableRows(groupedDevices, columns)}
         </tbody>
       </table>
     </div>
 
     <div id="cardView" style="display: none;">
       <div class="card-view">
-        ${_generateCards(groupedDevices)}
+        ${_generateCards(groupedDevices, columns)}
       </div>
     </div>
   </div>
@@ -195,29 +195,30 @@ class HtmlReportService {
     }
   }
 
-  static String _generateTableRows(Map<DeviceStatus, List<Device>> groupedDevices) {
+  static String _generateTableRows(Map<DeviceStatus, List<Device>> groupedDevices, List<ExportColumn> columns) {
     final buffer = StringBuffer();
     
     // 按狀態順序遍歷
     for (var status in DeviceStatus.values) {
       final devices = groupedDevices[status] ?? [];
       for (var device in devices) {
-        buffer.write('''
-          <tr>
-            <td>${_escapeHtml(device.name)}</td>
-            <td>${_escapeHtml(device.deviceModel)}</td>
-            <td>${_escapeHtml(device.serialNumber)}</td>
-            <td>${_getTypeLabel(device.type)}</td>
-            <td class="status-${status.name}">${_getStatusLabel(status)}</td>
-          </tr>
-        ''');
+        buffer.write('<tr>');
+        for (final column in columns) {
+          final value = _escapeHtml(deviceColumnValue(device, column));
+          if (column.key == 'deviceStatus') {
+            buffer.write('<td class="status-${status.name}">$value</td>');
+          } else {
+            buffer.write('<td>$value</td>');
+          }
+        }
+        buffer.write('</tr>');
       }
     }
     
     return buffer.toString();
   }
 
-  static String _generateCards(Map<DeviceStatus, List<Device>> groupedDevices) {
+  static String _generateCards(Map<DeviceStatus, List<Device>> groupedDevices, List<ExportColumn> columns) {
     final buffer = StringBuffer();
     
     // 按狀態順序遍歷
@@ -254,18 +255,7 @@ class HtmlReportService {
             </div>
             $imageHtml
             <div class="card-content">
-              <div class="card-row">
-                <span class="card-label">型號:</span>
-                <span class="card-value">${_escapeHtml(device.deviceModel)}</span>
-              </div>
-              <div class="card-row">
-                <span class="card-label">序列號:</span>
-                <span class="card-value">${_escapeHtml(device.serialNumber)}</span>
-              </div>
-              <div class="card-row">
-                <span class="card-label">類型:</span>
-                <span class="card-value">${_getTypeLabel(device.type)}</span>
-              </div>
+              ${columns.map((c) => '<div class="card-row"><span class="card-label">${_escapeHtml(c.header)}:</span><span class="card-value">${_escapeHtml(deviceColumnValue(device, c))}</span></div>').join()}
             </div>
           </div>
         ''');

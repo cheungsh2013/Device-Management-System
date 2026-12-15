@@ -39,6 +39,9 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
   final _nameController = TextEditingController();
   final _modelController = TextEditingController();
   final _serialNumberController = TextEditingController();
+  final _buildingController = TextEditingController();
+  final _floorController = TextEditingController();
+  final _roomController = TextEditingController();
   
   DeviceType _selectedType = DeviceType.other;
   DeviceStatus _selectedStatus = DeviceStatus.active;
@@ -106,6 +109,9 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
           _serialNumberController.text = device.serialNumber;
           _selectedType = device.type;
           _selectedStatus = device.status;
+          _buildingController.text = device.buildingName ?? '';
+          _floorController.text = device.floor ?? '';
+          _roomController.text = device.room ?? '';
           
           if (device.photoPath != null) {
             _photoFile = File(device.photoPath!);
@@ -116,6 +122,8 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
           if (device.dynamicFields != null) {
             for (var entry in device.dynamicFields!.entries) {
               _dynamicControllers[entry.key] = TextEditingController(text: entry.value);
+              // 下拉欄位要載入返之前揀嘅值
+              _dropdownValues[entry.key] = entry.value;
             }
           }
           
@@ -149,6 +157,39 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
     }
   }
 
+  // 收集全部自訂欄位值：先保留舊有值（表單無顯示嘅欄都唔好抹走），
+  // 再用今次填嘅文字/掃描同下拉值覆蓋。
+  Map<String, String> _collectDynamicFields() {
+    final result = <String, String>{
+      ...?widget.device.dynamicFields,
+      for (final e in _dynamicControllers.entries) e.key: e.value.text,
+    };
+    _dropdownValues.forEach((key, value) {
+      if (value != null && value.isNotEmpty) result[key] = value;
+    });
+    return result;
+  }
+
+  String? _nullIfEmpty(String v) => v.trim().isEmpty ? null : v.trim();
+
+  List<Widget> _buildLocationFields() {
+    Widget field(TextEditingController c, String label) => _buildFormField(
+          label,
+          TextFormField(
+            controller: c,
+            decoration: InputDecoration(
+              labelText: label,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        );
+    return [
+      field(_buildingController, '大廈'),
+      field(_floorController, '樓層'),
+      field(_roomController, '房間'),
+    ];
+  }
+
   Future<void> _submitForm() async {
     if (_formKey.currentState?.validate() ?? false) {
       setState(() {
@@ -164,12 +205,12 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
           serialNumber: _serialNumberController.text,
           type: _selectedType,
           status: _selectedStatus,
+          buildingName: _nullIfEmpty(_buildingController.text),
+          floor: _nullIfEmpty(_floorController.text),
+          room: _nullIfEmpty(_roomController.text),
+          customFields: widget.device.customFields,
           photoPath: _photoPath,
-          dynamicFields: Map<String, String>.fromEntries(
-            _dynamicControllers.entries.map(
-              (e) => MapEntry(e.key, e.value.text),
-            ),
-          ),
+          dynamicFields: _collectDynamicFields(),
           createdAt: widget.device.createdAt,
           lastUpdated: DateTime.now(),
         );
@@ -207,6 +248,9 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
     _nameController.dispose();
     _modelController.dispose();
     _serialNumberController.dispose();
+    _buildingController.dispose();
+    _floorController.dispose();
+    _roomController.dispose();
     
     // 釋放動態控制器
     for (var controller in _dynamicControllers.values) {
@@ -391,6 +435,7 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
       }
     }
     
+    fields.addAll(_buildLocationFields());
     fields.add(const SizedBox(height: 32));
     // 添加額外的底部間距，確保不會溢出
     fields.add(const SizedBox(height: 10));
@@ -407,6 +452,7 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
       _buildSerialNumberField(FormFieldConfig(id: 'serialNumber', name: 'SN碼', order: 3)),
       _buildDeviceTypeField(FormFieldConfig(id: 'deviceType', name: '設備類型', order: 4)),
       _buildDeviceStatusField(FormFieldConfig(id: 'deviceStatus', name: '設備狀態', order: 5, isRequired: true)),
+      ..._buildLocationFields(),
       const SizedBox(height: 32),
     ];
   }
@@ -605,18 +651,7 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
   Widget _buildDeviceStatusField(FormFieldConfig field) {
     return _buildFormField(
       field.name,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            field.name,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<DeviceStatus>(
+      DropdownButtonFormField<DeviceStatus>(
             value: _selectedStatus,
             decoration: const InputDecoration(
               labelText: '設備狀態',
@@ -700,8 +735,6 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
               }
               return null;
             },
-          ),
-        ],
       ),
     );
   }
@@ -839,23 +872,11 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
     );
   }
 
+  // 只做間距，唔再加標題文字，避免同輸入框 labelText 重複顯示兩次
   Widget _buildFormField(String label, Widget child) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 16,
-            ),
-          ),
-          const SizedBox(height: 8),
-          child,
-        ],
-      ),
+      child: child,
     );
   }
 
@@ -983,7 +1004,9 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
     return _buildFormField(
       field.name,
       DropdownButtonFormField<String>(
-        value: _dropdownValues[field.id],
+        value: (field.options?.contains(_dropdownValues[field.id]) ?? false)
+            ? _dropdownValues[field.id]
+            : null,
         decoration: InputDecoration(
           labelText: field.name + (field.isRequired ? ' *' : ''),
           border: const OutlineInputBorder(),

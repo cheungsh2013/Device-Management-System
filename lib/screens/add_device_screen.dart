@@ -379,6 +379,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
       }
     }
     
+    fields.addAll(_buildLocationFields());
     fields.add(const SizedBox(height: 32));
     fields.add(_buildSubmitButton());
     // 添加額外的底部間距，確保不會溢出
@@ -396,6 +397,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
       _buildSerialNumberField(FormFieldConfig(id: 'serialNumber', name: 'SN碼', order: 3)),
       _buildDeviceTypeField(FormFieldConfig(id: 'deviceType', name: '設備類型', order: 4)),
       _buildDeviceStatusField(FormFieldConfig(id: 'deviceStatus', name: '設備狀態', order: 5, isRequired: true)),
+      ..._buildLocationFields(),
       const SizedBox(height: 32),
       _buildSubmitButton(),
     ];
@@ -473,20 +475,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
   Widget _buildDeviceTypeField(FormFieldConfig field) {
     return _buildFormField(
       field.name,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            field.name,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 8),
-          _buildTypeDropdown(),
-        ],
-      ),
+      _buildTypeDropdown(),
     );
   }
   
@@ -583,20 +572,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
     
     return _buildFormField(
       field.name,
-      Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-                Text(
-                  field.name,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
-            const SizedBox(height: 8),
-          _buildStatusDropdown(),
-        ],
-      ),
+      _buildStatusDropdown(),
     );
   }
   
@@ -770,6 +746,38 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
     }
   }
   
+  // 位置字段（大廈/樓層/房間）
+  List<Widget> _buildLocationFields() {
+    Widget field(TextEditingController c, String label) => _buildFormField(
+          label,
+          TextFormField(
+            controller: c,
+            decoration: InputDecoration(
+              labelText: label,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        );
+    return [
+      field(_buildingController, '大廈'),
+      field(_floorController, '樓層'),
+      field(_roomController, '房間'),
+    ];
+  }
+
+  // 收集全部自訂欄位值（文字/掃描 + 下拉），真正存入 dynamicFields
+  Map<String, String> _collectDynamicFields() {
+    final result = <String, String>{
+      for (final e in _dynamicControllers.entries) e.key: e.value.text,
+    };
+    _dropdownValues.forEach((key, value) {
+      if (value != null && value.isNotEmpty) result[key] = value;
+    });
+    return result;
+  }
+
+  String? _nullIfEmpty(String v) => v.trim().isEmpty ? null : v.trim();
+
   // 提交按鈕
   Widget _buildSubmitButton() {
     return Column(
@@ -815,12 +823,11 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
           serialNumber: _serialNumberController.text,
           type: _selectedType,
           status: _selectedStatus,
+          buildingName: _nullIfEmpty(_buildingController.text),
+          floor: _nullIfEmpty(_floorController.text),
+          room: _nullIfEmpty(_roomController.text),
           photoPath: _photoFile?.path,
-          dynamicFields: Map<String, String>.fromEntries(
-            _dynamicControllers.entries.map(
-              (e) => MapEntry(e.key, e.value.text),
-            ),
-          ),
+          dynamicFields: _collectDynamicFields(),
           createdAt: DateTime.now(),
           lastUpdated: DateTime.now(),
         );
@@ -868,7 +875,9 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
     return _buildFormField(
       field.name,
       DropdownButtonFormField<String>(
-        value: _dropdownValues[field.id],
+        value: (field.options?.contains(_dropdownValues[field.id]) ?? false)
+            ? _dropdownValues[field.id]
+            : null,
         decoration: InputDecoration(
           labelText: field.name + (field.isRequired ? ' *' : ''),
           border: const OutlineInputBorder(),

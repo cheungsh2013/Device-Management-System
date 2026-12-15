@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import '../models/device_type.dart';
 import '../models/device_status.dart';
+import 'device_export.dart';
 import 'package:uuid/uuid.dart';
 
 class ExcelService {
@@ -23,41 +24,29 @@ class ExcelService {
     try {
       final excel = Excel.createExcel();
       final sheet = excel['Sheet1'];
+      final config = await loadFormConfigurationForExport();
+      final columns = buildExportColumns(devices, config: config);
 
-      // 添加表頭
-      sheet.appendRow([
-        TextCellValue('設備名稱'),
-        TextCellValue('設備型號'),
-        TextCellValue('序列號'),
-        TextCellValue('設備類型'),
-        TextCellValue('狀態'),
-      ]);
-
-      // 設置列寬
-      sheet.setColumnWidth(0, 20); // 設備名稱
-      sheet.setColumnWidth(1, 15); // 設備型號
-      sheet.setColumnWidth(2, 20); // 序列號
-      sheet.setColumnWidth(3, 12); // 設備類型
-      sheet.setColumnWidth(4, 15); // 狀態
-
-      // 添加數據
+      sheet.appendRow(
+        columns.map((c) => TextCellValue(c.header)).toList(),
+      );
+      for (var i = 0; i < columns.length; i++) {
+        sheet.setColumnWidth(i, 18);
+      }
       for (var device in devices) {
-        sheet.appendRow([
-        TextCellValue(device.name),
-        TextCellValue(device.deviceModel),
-        TextCellValue(device.serialNumber),
-        TextCellValue(_getTypeLabel(device.type)),
-        TextCellValue(_getStatusLabel(device.status)),
-      ]);
+        sheet.appendRow(
+          deviceToExportRow(device, columns)
+              .map((v) => TextCellValue(v))
+              .toList(),
+        );
       }
 
-      // 保存文件
       final directory = await getApplicationDocumentsDirectory();
       final file = File('${directory.path}/devices_${DateTime.now().millisecondsSinceEpoch}.xlsx');
       final bytes = excel.encode();
       if (bytes != null) {
-      await file.writeAsBytes(bytes);
-      return Result.success(file);
+        await file.writeAsBytes(bytes);
+        return Result.success(file);
       } else {
         return Result.error('生成 Excel 文件失敗');
       }
@@ -99,84 +88,7 @@ class ExcelService {
     print('開始Excel匯入操作...');
     
     try {
-      // 檢查平台是否為移動設備
-      if (Platform.isAndroid || Platform.isIOS) {
-        print('檢測到移動平台：${Platform.operatingSystem}');
-        
-        // 檢查並請求存儲權限
-        bool hasPermission = false;
-        
-        // 檢查權限狀態
-        if (Platform.isAndroid) {
-          print('檢查Android存儲權限...');
-          
-          // 對於Android 13+，需要檢查媒體權限
-          bool isAndroid13Plus = await _isAndroid13OrAbove();
-          print('是否為Android 13+: $isAndroid13Plus');
-          
-          if (isAndroid13Plus) {
-            print('檢查Android 13+媒體權限...');
-            var photosStatus = await Permission.photos.status;
-            print('照片權限狀態: $photosStatus');
-            
-            if (!photosStatus.isGranted) {
-              print('請求照片權限...');
-              photosStatus = await Permission.photos.request();
-              print('照片權限請求結果: $photosStatus');
-            }
-            
-            hasPermission = photosStatus.isGranted;
-          } else {
-            // 對於較舊的Android版本，檢查存儲權限
-            print('檢查存儲權限...');
-            var storageStatus = await Permission.storage.status;
-            print('存儲權限狀態: $storageStatus');
-            
-            if (!storageStatus.isGranted) {
-              print('請求存儲權限...');
-              storageStatus = await Permission.storage.request();
-              print('存儲權限請求結果: $storageStatus');
-            }
-            
-            // 對於Android 10+，可能需要管理外部存儲權限
-            if (!storageStatus.isGranted && await _isAndroid10OrAbove()) {
-              print('嘗試請求管理外部存儲權限...');
-              var externalStorageStatus = await Permission.manageExternalStorage.status;
-              print('管理外部存儲權限狀態: $externalStorageStatus');
-              
-              if (!externalStorageStatus.isGranted) {
-                print('請求管理外部存儲權限...');
-                externalStorageStatus = await Permission.manageExternalStorage.request();
-                print('管理外部存儲權限請求結果: $externalStorageStatus');
-              }
-              
-              hasPermission = externalStorageStatus.isGranted;
-            } else {
-              hasPermission = storageStatus.isGranted;
-            }
-          }
-        } else if (Platform.isIOS) {
-          print('檢查iOS照片權限...');
-          var photosStatus = await Permission.photos.status;
-          print('照片權限狀態: $photosStatus');
-          
-          if (!photosStatus.isGranted) {
-            print('請求照片權限...');
-            photosStatus = await Permission.photos.request();
-            print('照片權限請求結果: $photosStatus');
-          }
-          
-          hasPermission = photosStatus.isGranted;
-        }
-        
-        if (!hasPermission) {
-          print('權限請求被拒絕');
-          return Result.error('需要存儲權限才能導入文件。請在設備設置中手動授予權限。');
-        }
-        
-        print('已獲得必要的權限，繼續導入過程...');
-      }
-      
+      // 系統檔案選擇器唔需要任何權限，直接開選檔器
       // 選擇Excel文件
       var fileResult = await _pickExcelFile();
       if (!fileResult.isSuccess) {
@@ -227,158 +139,33 @@ class ExcelService {
   
   /// 處理工作表
   static Future<void> _processWorksheet(MapEntry<String, Sheet> sheet, List<Device> importedDevices) async {
-    var sheetName = sheet.key;
-    print('處理工作表: $sheetName');
-    
-    // 獲取工作表數據
-    var table = sheet.value;
-    var rows = table.rows;
-    
-    if (rows.isEmpty) {
-      print('工作表 $sheetName 不包含任何行');
+    final rows = sheet.value.rows;
+    if (rows.isEmpty) return;
+    final headers = rows.first
+        .map((cell) => cell?.value?.toString().trim() ?? '')
+        .toList();
+    if (!headers.any((h) => h.contains('名稱') || h.toLowerCase() == 'name')) {
+      print('工作表 ${sheet.key} 缺少設備名稱列，跳過');
       return;
     }
-    
-    // 檢查表頭
-    var headerRow = rows.first;
-    List<String> headers = headerRow.map((cell) => cell?.value?.toString().trim().toLowerCase() ?? '').toList();
-    print('表頭數據: $headers');
-    
-    if (headers.length < 3) { // 至少需要名稱、型號和序列號
-      print('工作表 $sheetName 表頭列數不足，需要至少3列');
-      return;
-    }
-    
-    // 創建列索引映射
-    Map<String, int> columnMap = {};
-    List<String> knownHeaders = ['名稱', 'name', '設備名稱', 'device name', 
-                              '型號', 'model', '設備型號', 'device model',
-                              '序列號', 'serial number', 'sn', 'sn碼',
-                              '類型', 'type', '設備類型', 'device type',
-                              '狀態', 'status', '設備狀態', 'device status'];
-    
-    for (int i = 0; i < headers.length; i++) {
-      String header = headers[i].trim().toLowerCase();
-      
-      // 名稱列
-      if (header.contains('名稱') || header.contains('name')) {
-        columnMap['name'] = i;
-      }
-      // 型號列
-      else if (header.contains('型號') || header.contains('model')) {
-        columnMap['model'] = i;
-      }
-      // 序列號
-      else if (header.contains('序列號') || header.contains('sn') || header.contains('serial')) {
-        columnMap['serial number'] = i;
-      }
-      // 類型
-      else if (header.contains('類型') || header.contains('type')) {
-        columnMap['type'] = i;
-      }
-      // 狀態
-      else if (header.contains('狀態') || header.contains('status')) {
-        columnMap['status'] = i;
-      }
-    }
-    
-    print('列映射: $columnMap');
-    
-    // 確保至少有名稱和型號列
-    if (!columnMap.containsKey('name') || !columnMap.containsKey('model')) {
-      print('工作表 $sheetName 缺少必要的名稱或型號列，跳過處理');
-      return;
-    }
-    
-    // 處理數據行
-    print('開始處理數據行，總行數: ${rows.length}');
-    for (int i = 1; i < rows.length; i++) {  // 從第二行開始，跳過表頭
-      var row = rows[i];
-      
-      // 檢查行是否為空
-      if (row.isEmpty || row.every((cell) => cell?.value == null || cell?.value.toString().trim() == '')) {
-        print('跳過空行 #$i');
+    final config = await loadFormConfigurationForExport();
+    for (int i = 1; i < rows.length; i++) {
+      final row = rows[i];
+      if (row.every((cell) =>
+          cell?.value == null || cell!.value.toString().trim().isEmpty)) {
         continue;
       }
-      
-      // 將行數據轉換為字符串列表，便於調試
-      List<String> rowData = [];
-      for (int j = 0; j < row.length; j++) {
-        var cell = row[j];
-        rowData.add(cell?.value?.toString() ?? '');
+      final map = <String, String>{};
+      for (int j = 0; j < headers.length && j < row.length; j++) {
+        if (headers[j].isEmpty) continue;
+        map[headers[j]] = row[j]?.value?.toString() ?? '';
       }
-      print('處理行 #$i: $rowData');
-      
-      try {
-        // 提取各個欄位
-        String name = '';
-        String model = '';
-        String serialNumber = '';
-        
-        // 安全獲取名稱
-        int? nameIndex = columnMap['name'];
-        if (nameIndex != null && nameIndex < row.length) {
-          name = row[nameIndex]?.value?.toString() ?? '';
-        }
-        
-        // 安全獲取型號
-        int? modelIndex = columnMap['model'];
-        if (modelIndex != null && modelIndex < row.length) {
-          model = row[modelIndex]?.value?.toString() ?? '';
-        }
-        
-        // 安全獲取序列號
-        int? serialIndex = columnMap['serial number'];
-        if (serialIndex != null && serialIndex < row.length) {
-          serialNumber = row[serialIndex]?.value?.toString() ?? '';
-        }
-        
-        // 解析設備類型
-        DeviceType type = DeviceType.other;
-        int? typeIndex = columnMap['type'];
-        if (typeIndex != null && typeIndex < row.length) {
-          String typeStr = row[typeIndex]?.value?.toString() ?? '';
-          type = _parseDeviceType(typeStr);
-        }
-        
-        // 解析設備狀態
-        DeviceStatus status = DeviceStatus.active;
-        int? statusIndex = columnMap['status'];
-        if (statusIndex != null && statusIndex < row.length) {
-          String statusStr = row[statusIndex]?.value?.toString() ?? '';
-          status = _parseDeviceStatus(statusStr);
-        }
-        
-        // 檢查關鍵字段是否為空
-        if (name.trim().isEmpty) {
-          print('行 #$i 缺少設備名稱，跳過');
-          continue;
-        }
-        
-        if (model.trim().isEmpty) {
-          print('行 #$i 缺少設備型號，使用"未知型號"代替');
-          model = "未知型號";
-        }
-        
-        // 創建設備對象
-        var device = Device(
-          id: 'excel_${DateTime.now().millisecondsSinceEpoch}_$i',
-          name: name,
-          deviceModel: model,
-          serialNumber: serialNumber,
-          type: type,
-          status: status,
-          createdAt: DateTime.now(),
-          lastUpdated: DateTime.now(),
-        );
-        
-        print('創建設備: ID=${device.id}, 名稱=${device.name}, 型號=${device.deviceModel}, 類型=${device.type.label}, 狀態=${device.status.label}');
-        importedDevices.add(device);
-      } catch (e, stackTrace) {
-        print('處理行 #$i 時發生錯誤: $e');
-        print('錯誤堆疊: $stackTrace');
-        // 繼續處理下一行
-      }
+      final device = deviceFromImportRow(
+        map,
+        config: config,
+        id: const Uuid().v4(),
+      );
+      if (device != null) importedDevices.add(device);
     }
   }
 
@@ -458,31 +245,10 @@ class ExcelService {
     return DeviceType.other;
   }
   
-  /// 解析設備狀態
-  static DeviceStatus _parseDeviceStatus(String statusString) {
-    String normalizedStatus = statusString.trim().toLowerCase();
-    
-    if (normalizedStatus.contains('active') || 
-        normalizedStatus.contains('in use') || 
-        normalizedStatus.contains('working')) {
-      return DeviceStatus.active;
-    } else if (normalizedStatus.contains('keep by bu') || 
-               normalizedStatus.contains('bu storage')) {
-      return DeviceStatus.keepByBu;
-    } else if (normalizedStatus.contains('collect by it') || 
-               normalizedStatus.contains('it recycled')) {
-      return DeviceStatus.collectByIt;
-    } else if (normalizedStatus.contains('write-off') || 
-               normalizedStatus.contains('write off')) {
-      return DeviceStatus.writeOff;
-    } else if (normalizedStatus.contains('return to warehouse') || 
-               normalizedStatus.contains('back to warehouse')) {
-      return DeviceStatus.returnToWarehouse;
-    }
-    
-    return DeviceStatus.active;
-  }
-  
+  /// 解析設備狀態（認得匯出寫嘅中文，同時兼容英文）
+  static DeviceStatus _parseDeviceStatus(String statusString) =>
+      parseDeviceStatus(statusString);
+
   /// 檢查是否為Android 13或更高版本
   static Future<bool> _isAndroid13OrAbove() async {
     if (Platform.isAndroid) {
@@ -506,30 +272,18 @@ class ExcelService {
     try {
       final excel = Excel.createExcel();
       final sheet = excel['Sheet1'];
-
-      // 添加表頭
-      sheet.appendRow([
-        TextCellValue('設備名稱'),
-        TextCellValue('設備型號'),
-        TextCellValue('序列號'),
-        TextCellValue('設備類型'),
-        TextCellValue('狀態'),
-      ]);
-
-      // 設置列寬
-      sheet.setColumnWidth(0, 20); // 設備名稱
-      sheet.setColumnWidth(1, 15); // 設備型號
-      sheet.setColumnWidth(2, 20); // 序列號
-      sheet.setColumnWidth(3, 12); // 設備類型
-      sheet.setColumnWidth(4, 15); // 狀態
-
-      // 保存文件
+      final config = await loadFormConfigurationForExport();
+      final columns = buildExportColumns(const [], config: config);
+      sheet.appendRow(columns.map((c) => TextCellValue(c.header)).toList());
+      for (var i = 0; i < columns.length; i++) {
+        sheet.setColumnWidth(i, 18);
+      }
       final directory = await getApplicationDocumentsDirectory();
       final file = File('${directory.path}/device_template.xlsx');
       final bytes = excel.encode();
       if (bytes != null) {
-      await file.writeAsBytes(bytes);
-      return Result.success(file);
+        await file.writeAsBytes(bytes);
+        return Result.success(file);
       } else {
         return Result.error('生成 Excel 模板失敗');
       }
@@ -581,32 +335,34 @@ class ExcelService {
       final bytes = await file.readAsBytes();
       final excel = Excel.decodeBytes(bytes);
       final sheet = excel.tables[excel.tables.keys.first];
-      
-      if (sheet == null) {
+      if (sheet == null || sheet.rows.isEmpty) {
         throw Exception('Excel 文件中沒有工作表');
       }
-
-      final List<Device> devices = [];
-      for (var row in sheet.rows.skip(1)) { // 跳過標題行
-        if (row.isEmpty) continue;
-        
-        final device = Device(
+      final headers = sheet.rows.first
+          .map((cell) => cell?.value?.toString().trim() ?? '')
+          .toList();
+      final config = await loadFormConfigurationForExport();
+      final devices = <Device>[];
+      for (final row in sheet.rows.skip(1)) {
+        if (row.every((cell) =>
+            cell?.value == null || cell!.value.toString().trim().isEmpty)) {
+          continue;
+        }
+        final map = <String, String>{};
+        for (int j = 0; j < headers.length && j < row.length; j++) {
+          if (headers[j].isEmpty) continue;
+          map[headers[j]] = row[j]?.value?.toString() ?? '';
+        }
+        final device = deviceFromImportRow(
+          map,
+          config: config,
           id: const Uuid().v4(),
-          name: row[0]?.value?.toString() ?? '',
-          deviceModel: row[1]?.value?.toString() ?? '',
-          serialNumber: row[2]?.value?.toString() ?? '',
-          type: _parseDeviceType(row[3]?.value?.toString() ?? ''),
-          status: _parseDeviceStatus(row[4]?.value?.toString() ?? ''),
-          createdAt: DateTime.now(),
-          lastUpdated: DateTime.now(),
         );
-        
-        devices.add(device);
+        if (device != null) devices.add(device);
       }
-      
       return devices;
     } catch (e) {
       throw Exception('解析 Excel 文件失敗: $e');
     }
   }
-} 
+}

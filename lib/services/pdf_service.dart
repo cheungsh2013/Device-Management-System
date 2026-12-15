@@ -12,6 +12,7 @@ import '../models/device.dart';
 import '../core/result.dart';
 import '../models/device_type.dart';
 import '../models/device_status.dart';
+import 'device_export.dart';
 
 class PdfService {
   static pw.Font? _chineseFont;
@@ -85,73 +86,51 @@ class PdfService {
   static Future<String> exportDevicesToPdf(List<Device> devices) async {
     try {
       final pdf = pw.Document();
-      
-      // 添加頁面
+      final config = await loadFormConfigurationForExport();
+      final columns = buildExportColumns(devices, config: config);
+
       pdf.addPage(
-        pw.Page(
-          pageFormat: PdfPageFormat.a4,
-          build: (pw.Context context) {
-            return pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Header(
-                  level: 0,
-                  child: pw.Text('設備清單',
-                    style: pw.TextStyle(
-                      fontSize: 24,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4.landscape,
+          build: (pw.Context context) => [
+            pw.Header(
+              level: 0,
+              child: pw.Text('設備清單',
+                style: pw.TextStyle(
+                  fontSize: 24,
+                  fontWeight: pw.FontWeight.bold,
                 ),
-                pw.SizedBox(height: 20),
-                pw.Text('生成時間: ${DateTime.now().toString()}',
-                  style: pw.TextStyle(fontSize: 12),
-                ),
-                pw.SizedBox(height: 20),
-                pw.Table.fromTextArray(
-                  context: context,
-                  border: null,
-                  headers: [
-                    '設備名稱',
-                    '設備型號',
-                    '序列號',
-                    '設備類型',
-                    '狀態',
-                  ],
-                  headerStyle: pw.TextStyle(
-                    fontWeight: pw.FontWeight.bold,
-                    fontSize: 12,
-                  ),
-                  headerDecoration: const pw.BoxDecoration(
-                    color: PdfColors.grey300,
-                  ),
-                  cellHeight: 30,
-                  cellAlignments: {
-                    0: pw.Alignment.centerLeft,
-                    1: pw.Alignment.centerLeft,
-                    2: pw.Alignment.centerLeft,
-                    3: pw.Alignment.centerLeft,
-                    4: pw.Alignment.centerLeft,
-                  },
-                  data: devices.map((device) => [
-                    device.name,
-                    device.deviceModel,
-                    device.serialNumber,
-                    _getTypeLabel(device.type),
-                    _getStatusLabel(device.status),
-                  ]).toList(),
-                ),
-              ],
-            );
-          },
+              ),
+            ),
+            pw.SizedBox(height: 20),
+            pw.Text('生成時間: ${DateTime.now().toString()}',
+              style: pw.TextStyle(fontSize: 12),
+            ),
+            pw.SizedBox(height: 20),
+            pw.Table.fromTextArray(
+              context: context,
+              border: null,
+              headers: columns.map((c) => c.header).toList(),
+              headerStyle: pw.TextStyle(
+                fontWeight: pw.FontWeight.bold,
+                fontSize: 10,
+              ),
+              headerDecoration: const pw.BoxDecoration(
+                color: PdfColors.grey300,
+              ),
+              cellStyle: pw.TextStyle(fontSize: 10),
+              data: devices
+                  .map((device) => deviceToExportRow(device, columns))
+                  .toList(),
+            ),
+          ],
         ),
       );
 
-      // 保存文件
       final directory = await getApplicationDocumentsDirectory();
       final file = File('${directory.path}/device_report.pdf');
       await file.writeAsBytes(await pdf.save());
-      
+
       return file.path;
     } catch (e) {
       throw Exception('生成 PDF 報告失敗: $e');
@@ -558,10 +537,15 @@ class PdfService {
         return a.name.compareTo(b.name);
       });
       
-      // 添加設備列表頁
+      final config = await loadFormConfigurationForExport();
+      final columns = buildExportColumns(sortedDevices, config: config);
+
+      // 添加設備列表頁（MultiPage，設備多都唔會爆頁失敗）
       pdf.addPage(
-        pw.Page(
-          build: (context) => pw.Column(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4.landscape,
+          build: (context) => [
+            pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
               pw.Text(
@@ -579,11 +563,8 @@ class PdfService {
                   width: 1,
                 ),
                 columnWidths: {
-                  0: const pw.FlexColumnWidth(2),  // 設備名稱
-                  1: const pw.FlexColumnWidth(1.5),  // 型號
-                  2: const pw.FlexColumnWidth(1.5),  // SN碼
-                  3: const pw.FlexColumnWidth(2),  // 設備類型
-                  4: const pw.FlexColumnWidth(2),  // 設備狀態
+                  for (var i = 0; i < columns.length; i++)
+                    i: const pw.FlexColumnWidth(1),
                 },
                 children: [
                   // 表頭
@@ -591,41 +572,41 @@ class PdfService {
                     decoration: pw.BoxDecoration(
                       color: PdfColor.fromHex('#0D47A1'),  // 深藍色背景
                     ),
-                    children: [
-                      _buildHeaderCell('設備名稱', ttf, true),
-                      _buildHeaderCell('型號', ttf, true),
-                      _buildHeaderCell('SN碼', ttf, true),
-                      _buildHeaderCell('設備類型', ttf, true),
-                      _buildHeaderCell('設備狀態', ttf, true),
-                    ],
+                    children: columns
+                        .map((c) => _buildHeaderCell(c.header, ttf, true))
+                        .toList(),
                   ),
                   // 設備數據行
                   ...sortedDevices.map((device) {
                     final (statusColor, _) = _getStatusInfo(device.status);
                     return pw.TableRow(
                       children: [
-                        _buildContentCell(device.name, ttf),
-                        _buildContentCell(device.deviceModel, ttf),
-                        _buildContentCell(device.serialNumber, ttf),
-                        _buildContentCell(_getDeviceTypeLabel(device.type), ttf),
-                        pw.Padding(
-                          padding: const pw.EdgeInsets.all(8),
-                          child: pw.Text(
-                            _getDeviceStatusLabel(device.status),
-                            style: pw.TextStyle(
-                              font: ttf,
-                              color: statusColor,
-                              fontWeight: pw.FontWeight.bold,
+                        for (final column in columns)
+                          if (column.key == 'deviceStatus')
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.all(8),
+                              child: pw.Text(
+                                _getDeviceStatusLabel(device.status),
+                                style: pw.TextStyle(
+                                  font: ttf,
+                                  color: statusColor,
+                                  fontWeight: pw.FontWeight.bold,
+                                ),
+                              ),
+                            )
+                          else
+                            _buildContentCell(
+                              deviceColumnValue(device, column),
+                              ttf,
                             ),
-                          ),
-                        ),
                       ],
                     );
                   }).toList(),
                 ],
               ),
             ],
-          ),
+            ),
+          ],
         ),
       );
 
@@ -674,7 +655,7 @@ class PdfService {
                       pw.Expanded(
                         flex: 1,
                         child: pw.Center(
-                          child: device.photoPath != null
+                          child: device.photoPath != null && File(device.photoPath!).existsSync()
                               ? pw.Image(
                                   pw.MemoryImage(File(device.photoPath!).readAsBytesSync()),
                                   fit: pw.BoxFit.contain,
@@ -698,10 +679,12 @@ class PdfService {
                           child: pw.Column(
                             crossAxisAlignment: pw.CrossAxisAlignment.start,
                             children: [
-                              _buildInfoRow('設備名稱', device.name, ttf),
-                              _buildInfoRow('型號', device.deviceModel, ttf),
-                              _buildInfoRow('SN碼', device.serialNumber, ttf),
-                              _buildInfoRow('設備類型', device.type.name, ttf),
+                              for (final column in columns)
+                                _buildInfoRow(
+                                  column.header,
+                                  deviceColumnValue(device, column),
+                                  ttf,
+                                ),
                             ],
                           ),
                         ),

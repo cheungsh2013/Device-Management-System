@@ -49,6 +49,18 @@ class DeviceAdapter extends TypeAdapter<Device> {
     final fields = <int, dynamic>{
       for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
     };
+    // 新格式跟足 model 欄位編號 (6=大廈 7=樓層 8=房間 9=customFields
+    // 10=photoPath 11=dynamicFields 12=createdAt 13=lastUpdated)。
+    // 舊格式無 12/13，編號整體前移 (7=customFields 8=photoPath
+    // 9=dynamicFields 10=createdAt 11=lastUpdated)，要分開讀，避免舊資料 crash。
+    final isNewFormat = fields.containsKey(12) || fields.containsKey(13);
+    String? asString(dynamic v) => v is String ? v : null;
+    List<CustomField>? asCustomFields(dynamic v) =>
+        v is List ? v.whereType<CustomField>().toList() : null;
+    Map<String, String>? asDynamicFields(dynamic v) => v is Map
+        ? v.map((k, val) => MapEntry(k.toString(), val.toString()))
+        : null;
+    DateTime? asDateTime(dynamic v) => v is DateTime ? v : null;
     return Device(
       id: fields[0] as String,
       name: fields[1] as String,
@@ -56,18 +68,21 @@ class DeviceAdapter extends TypeAdapter<Device> {
       serialNumber: fields[3] as String,
       type: fields[4] as DeviceType,
       status: fields[5] as DeviceStatus,
-      customFields: (fields[7] as List?)?.cast<CustomField>(),
-      photoPath: fields[8] as String?,
-      dynamicFields: (fields[9] as Map?)?.cast<String, String>(),
-      createdAt: fields[10] as DateTime?,
-      lastUpdated: fields[11] as DateTime?,
+      buildingName: isNewFormat ? asString(fields[6]) : null,
+      floor: isNewFormat ? asString(fields[7]) : null,
+      room: isNewFormat ? asString(fields[8]) : null,
+      customFields: asCustomFields(fields[isNewFormat ? 9 : 7]),
+      photoPath: asString(fields[isNewFormat ? 10 : 8]),
+      dynamicFields: asDynamicFields(fields[isNewFormat ? 11 : 9]),
+      createdAt: asDateTime(fields[isNewFormat ? 12 : 10]),
+      lastUpdated: asDateTime(fields[isNewFormat ? 13 : 11]),
     );
   }
 
   @override
   void write(BinaryWriter writer, Device obj) {
     writer
-      ..writeByte(11)
+      ..writeByte(14)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -80,15 +95,21 @@ class DeviceAdapter extends TypeAdapter<Device> {
       ..write(obj.type)
       ..writeByte(5)
       ..write(obj.status)
+      ..writeByte(6)
+      ..write(obj.buildingName)
       ..writeByte(7)
-      ..write(obj.customFields)
+      ..write(obj.floor)
       ..writeByte(8)
-      ..write(obj.photoPath)
+      ..write(obj.room)
       ..writeByte(9)
-      ..write(obj.dynamicFields)
+      ..write(obj.customFields)
       ..writeByte(10)
-      ..write(obj.createdAt)
+      ..write(obj.photoPath)
       ..writeByte(11)
+      ..write(obj.dynamicFields)
+      ..writeByte(12)
+      ..write(obj.createdAt)
+      ..writeByte(13)
       ..write(obj.lastUpdated);
   }
 }
