@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
@@ -828,13 +829,13 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   Future<void> _importFromPdf() async {
     setState(() => _isLoading = true);
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['pdf'],
       );
 
-      if (result != null && result.files.isNotEmpty) {
-        final file = File(result.files.single.path!);
+      if (result.isNotEmpty) {
+        final file = File(result.single.path!);
         // TODO: 實現 PDF 導入邏輯
         setState(() => _isLoading = false);
         if (!context.mounted) return;
@@ -862,13 +863,13 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   Future<void> _importTemplate() async {
     setState(() => _isLoading = true);
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['xlsx', 'xls'],
       );
 
-      if (result != null && result.files.isNotEmpty) {
-        final file = File(result.files.single.path!);
+      if (result.isNotEmpty) {
+        final file = File(result.single.path!);
         final devices = await ExcelService.importDevicesFromExcel(file);
         
         if (devices.isNotEmpty) {

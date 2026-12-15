@@ -1,5 +1,6 @@
 // 補回缺失的 ViewModel（scan_screen 引用）
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import '../models/device.dart';
 import '../services/device_service.dart';
 

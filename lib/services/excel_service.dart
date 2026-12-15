@@ -70,17 +70,17 @@ class ExcelService {
   static Future<Result<File>> _pickExcelFile() async {
     try {
       print('開始選擇Excel文件...');
-      FilePickerResult? result = await FilePicker.platform.pickFiles(
+      final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['xlsx', 'xls'],
       );
       
-      if (result == null || result.files.isEmpty) {
+      if (result.isEmpty) {
         print('用戶未選擇文件或選擇操作被取消');
         return Result.error('未選擇文件或操作被取消');
       }
       
-      String? filePath = result.files.single.path;
+      String? filePath = result.single.path;
       print('選擇的文件路徑: $filePath');
       if (filePath == null) {
         print('無法獲取文件路徑');

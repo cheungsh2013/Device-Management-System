@@ -103,7 +103,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
         
         if (!mounted) return;
         
-        if (!result) {
+        if (result == null) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('無法分析圖片')),
           );
@@ -326,14 +326,18 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
           if (_selectedImagePath == null && controller != null) ...[
             // 閃光燈按鈕
             IconButton(
-              icon: ValueListenableBuilder<TorchState>(
-                valueListenable: controller!.torchState,
+              icon: ValueListenableBuilder<MobileScannerState>(
+                valueListenable: controller!,
                 builder: (context, state, child) {
-                  switch (state) {
+                  switch (state.torchState) {
                     case TorchState.off:
                       return const Icon(Icons.flash_off);
                     case TorchState.on:
                       return const Icon(Icons.flash_on);
+                    case TorchState.auto:
+                      return const Icon(Icons.flash_auto);
+                    case TorchState.unavailable:
+                      return const Icon(Icons.flash_off);
                   }
                 },
               ),
