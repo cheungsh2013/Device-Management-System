@@ -26,7 +26,6 @@ const coreFieldIds = {
   'lastUpdated',
 };
 
-
 final _dateFormat = DateFormat('yyyy-MM-dd HH:mm:ss');
 
 /// 由 Hive 讀表單配置（攞唔到就回 null，匯出照樣用設備本身嘅資料）。
@@ -198,13 +197,21 @@ Device? deviceFromImportRow(
   Map<String, String> row, {
   FormConfiguration? config,
   required String id,
+  String? projectId,
 }) {
   final effective = config ?? FormConfiguration.createDefault();
 
   const aliases = <String, List<String>>{
     'name': ['設備名稱', '名稱', 'name', 'Name'],
     'model': ['設備型號', '型號', 'model', 'Model'],
-    'serialNumber': ['序列號', 'SN碼', 'sn', 'SN', 'serial number', 'Serial Number'],
+    'serialNumber': [
+      '序列號',
+      'SN碼',
+      'sn',
+      'SN',
+      'serial number',
+      'Serial Number'
+    ],
     'deviceType': ['設備類型', '類型', 'type', 'Type'],
     'deviceStatus': ['狀態', '設備狀態', 'status', 'Status'],
     'photo': ['照片', '相片', 'photo', 'Photo'],
@@ -225,7 +232,13 @@ Device? deviceFromImportRow(
     if (v != null && v.isNotEmpty) values[field.id] = v;
   }
 
-  final name = values['name'];
+  // 表單設置可以刪走設備名稱欄：冇名稱欄時唔好成行掉棄，
+  // 用第一個有值欄或者預設名，資料照入。
+  final hasNameField = effective.fields.any((f) => f.id == 'name');
+  final name = values['name'] ??
+      (hasNameField
+          ? null
+          : (values.values.isNotEmpty ? values.values.first : '未命名設備'));
   if (name == null) return null;
 
   final dynamicFields = <String, String>{
@@ -248,5 +261,16 @@ Device? deviceFromImportRow(
     dynamicFields: dynamicFields.isEmpty ? null : dynamicFields,
     createdAt: parseDate(values['createdAt']) ?? now,
     lastUpdated: parseDate(values['lastUpdated']) ?? now,
+    projectId: projectId,
   );
+}
+
+/// 清理用戶輸入嘅匯出檔案名：去掉副檔名同唔合法字元，空名用預設。
+String sanitizeExportFileName(String input, {String fallback = '設備清單'}) {
+  var name = input.trim();
+  name =
+      name.replaceAll(RegExp(r'\.(xlsx|pdf|html)$', caseSensitive: false), '');
+  name = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
+  name = name.replaceAll(RegExp(r'^\.+'), '').trim();
+  return name.isEmpty ? fallback : name;
 }

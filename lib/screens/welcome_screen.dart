@@ -2,10 +2,9 @@ import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
-import 'device_list_screen.dart';
+import 'project_list_screen.dart';
 import 'notes_screen.dart';
 import 'report_screen.dart';
-import 'scan_screen.dart';
 import '../services/device_service.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
@@ -528,18 +527,22 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   }
 
   void _navigateToDeviceListScreen() {
+    // 先入 Project 列表，揀咗舖頭先入嗰間嘅設備列表
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => const DeviceListScreen(),
+        builder: (context) => const ProjectListScreen(),
       ),
     );
   }
 
   void _navigateToScanScreen() {
+    // 掃描都先揀 Project，只喺嗰間舖頭入面搵設備
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const ScanScreen()),
+      MaterialPageRoute(
+        builder: (context) => const ProjectListScreen(scanMode: true),
+      ),
     );
   }
 

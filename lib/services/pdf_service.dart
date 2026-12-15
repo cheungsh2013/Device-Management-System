@@ -508,7 +508,8 @@ class PdfService {
     }
   }
 
-  Future<Result<File>> exportDevices(List<Device> devices, {String theme = '設備清單'}) async {
+  Future<Result<File>> exportDevices(List<Device> devices,
+      {String theme = '設備清單', String? fileName}) async {
     try {
       // 加載中文字體
       final fontData = await rootBundle.load('assets/fonts/NotoSansTC-Regular.ttf');
@@ -700,7 +701,9 @@ class PdfService {
       
       // 保存 PDF 文件
       final output = await getTemporaryDirectory();
-      final file = File('${output.path}/設備清單_${DateTime.now().millisecondsSinceEpoch}.pdf');
+      final baseName = sanitizeExportFileName(
+          fileName ?? '設備清單_${DateTime.now().millisecondsSinceEpoch}');
+      final file = File('${output.path}/$baseName.pdf');
       await file.writeAsBytes(await pdf.save());
       
       return Result.success(file);

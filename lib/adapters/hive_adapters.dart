@@ -5,6 +5,7 @@ import 'package:device_management_new/models/device_status.dart';
 import 'dart:convert';
 import '../models/form_field_config.dart';
 import 'package:device_management_new/models/custom_field.dart';
+import 'package:device_management_new/models/project.dart';
 
 // 設備類型適配器
 class DeviceTypeAdapter extends TypeAdapter<DeviceType> {
@@ -76,13 +77,15 @@ class DeviceAdapter extends TypeAdapter<Device> {
       dynamicFields: asDynamicFields(fields[isNewFormat ? 11 : 9]),
       createdAt: asDateTime(fields[isNewFormat ? 12 : 10]),
       lastUpdated: asDateTime(fields[isNewFormat ? 13 : 11]),
+      // 14 係 Project 功能新增；舊資料冇呢欄就係 null，遷移時再分組。
+      projectId: asString(fields[14]),
     );
   }
 
   @override
   void write(BinaryWriter writer, Device obj) {
     writer
-      ..writeByte(14)
+      ..writeByte(15)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -110,7 +113,9 @@ class DeviceAdapter extends TypeAdapter<Device> {
       ..writeByte(12)
       ..write(obj.createdAt)
       ..writeByte(13)
-      ..write(obj.lastUpdated);
+      ..write(obj.lastUpdated)
+      ..writeByte(14)
+      ..write(obj.projectId);
   }
 }
 
@@ -201,6 +206,11 @@ Future<void> registerAdapters() async {
       Hive.registerAdapter(FormConfigurationAdapter());
     }
     
+    if (!Hive.isAdapterRegistered(18)) {
+      print('註冊 ProjectAdapter (typeId: 18)');
+      Hive.registerAdapter(ProjectAdapter());
+    }
+
     print('所有 Hive 適配器註冊完成');
   } catch (e) {
     print('註冊 Hive 適配器時出錯: $e');
@@ -315,3 +325,37 @@ class FormFieldTypeAdapter extends TypeAdapter<FormFieldType> {
     writer.writeInt(obj.index);
   }
 } 
+
+// Project（舖頭）適配器
+class ProjectAdapter extends TypeAdapter<Project> {
+  @override
+  final int typeId = 18;
+
+  @override
+  Project read(BinaryReader reader) {
+    final numOfFields = reader.readByte();
+    final fields = <int, dynamic>{
+      for (int i = 0; i < numOfFields; i++) reader.readByte(): reader.read(),
+    };
+    return Project(
+      id: fields[0] as String,
+      name: fields[1] as String,
+      createdAt: fields[2] is DateTime ? fields[2] as DateTime : null,
+      lastUpdated: fields[3] is DateTime ? fields[3] as DateTime : null,
+    );
+  }
+
+  @override
+  void write(BinaryWriter writer, Project obj) {
+    writer
+      ..writeByte(4)
+      ..writeByte(0)
+      ..write(obj.id)
+      ..writeByte(1)
+      ..write(obj.name)
+      ..writeByte(2)
+      ..write(obj.createdAt)
+      ..writeByte(3)
+      ..write(obj.lastUpdated);
+  }
+}

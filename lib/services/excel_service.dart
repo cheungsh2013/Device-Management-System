@@ -52,7 +52,8 @@ class ExcelService {
   static const _xlsxOnlyMessage = '只支援 .xlsx 檔案；.xls 請先用 Excel 另存為 .xlsx 再匯入';
 
   /// 導出設備數據到 Excel（欄位完全跟表單設置，見 device_export.dart）
-  static Future<Result<File>> exportDevicesToExcel(List<Device> devices) async {
+  static Future<Result<File>> exportDevicesToExcel(List<Device> devices,
+      {String? fileName}) async {
     try {
       final excel = Excel.createExcel();
       final sheet = excel['Sheet1'];
@@ -74,8 +75,9 @@ class ExcelService {
       }
 
       final directory = await getApplicationDocumentsDirectory();
-      final file = File(
-          '${directory.path}/devices_${DateTime.now().millisecondsSinceEpoch}.xlsx');
+      final baseName = sanitizeExportFileName(
+          fileName ?? 'devices_${DateTime.now().millisecondsSinceEpoch}');
+      final file = File('${directory.path}/$baseName.xlsx');
       final bytes = excel.encode();
       if (bytes != null) {
         await file.writeAsBytes(bytes);
@@ -144,7 +146,7 @@ class ExcelService {
   /// 匯入咗嘅設備會直接 await 寫入 Hive，SN 已存在嘅會更新現有設備
   /// 而唔係建立重覆設備；回傳嘅 list 係已寫入嘅設備（更新嘅沿用現有 id，
   /// caller 再 put 一次都唔會重覆）。統計見 [lastImportSummary]。
-  static Future<Result<List<Device>>> importDevices() async {
+  static Future<Result<List<Device>>> importDevices({String? projectId}) async {
     _lastImportSummary = null;
     try {
       // 系統檔案選擇器唔需要任何權限，直接開選檔器
@@ -153,7 +155,7 @@ class ExcelService {
         return Result.error(fileResult.error ?? '選擇文件失敗');
       }
 
-      final devices = await _importFromFile(fileResult.data!);
+      final devices = await _importFromFile(fileResult.data!, projectId: projectId);
       if (devices.isEmpty) {
         final summary = _lastImportSummary;
         return Result.error(summary == null
@@ -174,12 +176,14 @@ class ExcelService {
   /// 行為同 [importDevices] 一致：寫入 Hive、SN 去重更新、
   /// 統計放喺 [lastImportSummary]。檔案格式唔啱（例如 .xls）會 throw
   /// [FormatException]，message 可以直接顯示俾用戶。
-  static Future<List<Device>> importDevicesFromExcel(File file) async {
+  static Future<List<Device>> importDevicesFromExcel(File file,
+      {String? projectId}) async {
     _lastImportSummary = null;
-    return _importFromFile(file);
+    return _importFromFile(file, projectId: projectId);
   }
 
-  static Future<List<Device>> _importFromFile(File file) async {
+  static Future<List<Device>> _importFromFile(File file,
+      {String? projectId}) async {
     if (!file.path.toLowerCase().endsWith('.xlsx')) {
       _lastImportSummary = const ImportSummary(errors: [_xlsxOnlyMessage]);
       throw const FormatException(_xlsxOnlyMessage);
@@ -224,6 +228,8 @@ class ExcelService {
           ? Hive.box<Device>('devices')
           : await Hive.openBox<Device>('devices');
       for (final device in box.values) {
+        // 去重只限同一 Project：唔同舖頭可以有相同 SN，唔好互相覆寫
+        if (projectId != null && device.projectId != projectId) continue;
         final key = _serialKey(device.serialNumber);
         if (key.isNotEmpty) bySerial.putIfAbsent(key, () => device);
       }
@@ -279,6 +285,7 @@ class ExcelService {
             map,
             config: config,
             id: const Uuid().v4(),
+            projectId: projectId,
           );
           if (parsed == null) {
             failed++;
@@ -534,6 +541,7 @@ class ExcelService {
       dynamicFields: mergedDynamic.isEmpty ? null : mergedDynamic,
       createdAt: existing.createdAt ?? parsed.createdAt,
       lastUpdated: DateTime.now(),
+      projectId: existing.projectId ?? parsed.projectId,
     );
   }
 

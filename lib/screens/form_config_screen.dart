@@ -25,21 +25,8 @@ class _FormConfigScreenState extends ConsumerState<FormConfigScreen> {
   List<FormFieldConfig>? _fields;
   bool _isLoading = true;
 
-  /// Core fields are wired to Device properties (name/model/SN/type/status);
-  /// they must never be deleted or hidden, or add/edit/export lose them.
-  static const Set<String> _coreFieldIds = {
-    'name',
-    'model',
-    'serialNumber',
-    'sn',
-    'deviceType',
-    'type',
-    'deviceStatus',
-    'status',
-  };
-
-  bool _isCoreField(FormFieldConfig field) =>
-      _coreFieldIds.contains(field.id) || field.name == '設備名稱';
+  // 冇核心欄位：全部欄位都可以刪、隱藏、改必填選填，
+  // 記錄其他嘢時唔使被迫入咁多資料，表單完全由用戶話事。
 
   /// Serialises saves: the service closes/reopens the Hive box per save, so
   /// overlapping autosaves would race each other.
@@ -101,15 +88,7 @@ class _FormConfigScreenState extends ConsumerState<FormConfigScreen> {
 
       result.when(
         success: (config) {
-          // Repair configs saved before core fields were protected: a core
-          // field that was hidden (or 設備名稱 made optional) comes back.
-          final fields = config.fields.map((field) {
-            if (!_isCoreField(field)) return field;
-            return field.copyWith(
-              isVisible: true,
-              isRequired: field.id == 'name' ? true : field.isRequired,
-            );
-          }).toList();
+          final fields = config.fields;
           setState(() {
             _fields = fields;
             _isLoading = false;
@@ -310,13 +289,11 @@ class _FormConfigScreenState extends ConsumerState<FormConfigScreen> {
 
   Future<void> _editField(int index) async {
     final field = _fields![index];
-    final isCore = _isCoreField(field);
     // Local dialog state only. The old dialog wrote straight into _fields
     // from a stale captured `field`, so editing the name and toggling
     // 必填 overwrote each other, and the checkbox never rebuilt.
     final nameController = TextEditingController(text: field.name);
     var isRequired = field.isRequired;
-    final lockRequired = field.id == 'name';
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -337,28 +314,13 @@ class _FormConfigScreenState extends ConsumerState<FormConfigScreen> {
                 children: [
                   Checkbox(
                     value: isRequired,
-                    onChanged: lockRequired
-                        ? null
-                        : (value) => setDialogState(
-                              () => isRequired = value ?? false,
-                            ),
+                    onChanged: (value) => setDialogState(
+                      () => isRequired = value ?? false,
+                    ),
                   ),
                   const Text('必填'),
-                  if (lockRequired)
-                    const Text(
-                      '（核心字段，必須必填）',
-                      style: TextStyle(color: Colors.grey, fontSize: 12),
-                    ),
                 ],
               ),
-              if (isCore)
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    '核心字段不能刪除或隱藏',
-                    style: TextStyle(color: Colors.grey, fontSize: 12),
-                  ),
-                ),
             ],
           ),
           actions: [
@@ -394,20 +356,13 @@ class _FormConfigScreenState extends ConsumerState<FormConfigScreen> {
     setState(() {
       _fields![currentIndex] = _fields![currentIndex].copyWith(
         name: newName,
-        isRequired: lockRequired ? true : isRequired,
-        isVisible: isCore ? true : _fields![currentIndex].isVisible,
+        isRequired: isRequired,
       );
     });
     _autosave();
   }
 
   void _deleteField(int index) {
-    if (_isCoreField(_fields![index])) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('核心字段不能刪除')),
-      );
-      return;
-    }
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -453,13 +408,12 @@ class _FormConfigScreenState extends ConsumerState<FormConfigScreen> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _fields == null || _fields!.isEmpty
-              ? const Center(child: Text('沒有可用的表單字段'))
+              ? const Center(child: Text('未有表單字段，撳 + 新增'))
               : ReorderableListView.builder(
                   itemCount: _fields!.length,
                   onReorder: _reorderField,
                   itemBuilder: (context, index) {
                     final field = _fields![index];
-                    final isCore = _isCoreField(field);
                     return Card(
                       key: ValueKey(field.id),
                       margin: const EdgeInsets.symmetric(
@@ -475,8 +429,7 @@ class _FormConfigScreenState extends ConsumerState<FormConfigScreen> {
                             Text(
                               '${field.type.toString().split('.').last} • '
                               '${field.isRequired ? "必填" : "選填"} • '
-                              '${field.isVisible ? "顯示" : "隱藏"}'
-                              '${isCore ? " • 核心字段" : ""}',
+                              '${field.isVisible ? "顯示" : "隱藏"}',
                             ),
                             if (field.type == FormFieldType.dropdown &&
                                 field.options != null)
@@ -490,37 +443,25 @@ class _FormConfigScreenState extends ConsumerState<FormConfigScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Switch(
-                              value: isCore ? true : field.isVisible,
-                              // Core fields cannot be hidden.
-                              onChanged: isCore
-                                  ? null
-                                  : (value) {
-                                      setState(() {
-                                        _fields![index] =
-                                            field.copyWith(isVisible: value);
-                                      });
-                                      _autosave();
-                                    },
+                              value: field.isVisible,
+                              onChanged: (value) {
+                                setState(() {
+                                  _fields![index] =
+                                      field.copyWith(isVisible: value);
+                                });
+                                _autosave();
+                              },
                               activeColor: CupertinoColors.systemBlue,
                             ),
                             IconButton(
                               icon: const Icon(Icons.edit),
                               onPressed: () => _editField(index),
                             ),
-                            if (isCore)
-                              const Tooltip(
-                                message: '核心字段不能刪除',
-                                child: IconButton(
-                                  icon: Icon(Icons.lock_outline),
-                                  onPressed: null,
-                                ),
-                              )
-                            else
-                              IconButton(
-                                icon: const Icon(Icons.delete),
-                                onPressed: () => _deleteField(index),
-                                color: CupertinoColors.destructiveRed,
-                              ),
+                            IconButton(
+                              icon: const Icon(Icons.delete),
+                              onPressed: () => _deleteField(index),
+                              color: CupertinoColors.destructiveRed,
+                            ),
                           ],
                         ),
                       ),

@@ -11,7 +11,8 @@ import '../models/custom_field.dart';
 import 'device_export.dart';
 
 class HtmlReportService {
-  static Future<String> exportDevicesToHtml(List<Device> devices) async {
+  static Future<String> exportDevicesToHtml(List<Device> devices,
+      {String? fileName}) async {
     try {
       // 按狀態分組設備
       final Map<DeviceStatus, List<Device>> groupedDevices = {};
@@ -186,7 +187,8 @@ class HtmlReportService {
 
       // 保存 HTML 文件
       final directory = await getApplicationDocumentsDirectory();
-      final file = File('${directory.path}/device_report.html');
+      final baseName = sanitizeExportFileName(fileName ?? 'device_report');
+      final file = File('${directory.path}/$baseName.html');
       await file.writeAsString(htmlContent);
       
       return file.path;

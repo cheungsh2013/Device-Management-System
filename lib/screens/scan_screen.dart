@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/project.dart';
 import '../view_models/device_view_model.dart';
 import 'barcode_scanner_screen.dart';
 import 'edit_device_screen.dart';
 
 class ScanScreen extends ConsumerStatefulWidget {
-  const ScanScreen({super.key});
+  final Project project;
+
+  const ScanScreen({super.key, required this.project});
 
   @override
   ConsumerState<ScanScreen> createState() => _ScanScreenState();
@@ -36,12 +39,13 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
 
       setState(() => _scannedSN = sn);
 
-      final device =
-          await ref.read(deviceViewModelProvider.notifier).findDeviceBySN(sn);
+      final device = await ref
+          .read(deviceViewModelProvider.notifier)
+          .findDeviceBySN(sn, projectId: widget.project.id);
       if (!mounted) return;
 
       if (device == null) {
-        setState(() => _error = '找不到序列號為 $sn 的設備');
+        setState(() => _error = '喺「${widget.project.name}」找不到序列號為 $sn 的設備');
         return;
       }
 
@@ -70,7 +74,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('掃描設備'),
+        title: Text('掃描設備 · ${widget.project.name}'),
       ),
       body: Column(
         children: [

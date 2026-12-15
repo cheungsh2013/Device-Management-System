@@ -10,7 +10,8 @@ class BarcodeScannerScreen extends StatefulWidget {
   State<BarcodeScannerScreen> createState() => _BarcodeScannerScreenState();
 }
 
-class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with WidgetsBindingObserver {
+class _BarcodeScannerScreenState extends State<BarcodeScannerScreen>
+    with WidgetsBindingObserver {
   /// 即時掃描同圖片掃描共用格式：常見一維碼（Code 128/39/93、EAN、UPC、
   /// Codabar、ITF、DataBar）+ 二維碼（QR、Data Matrix、PDF417、Aztec）。
   static const _supportedFormats = <BarcodeFormat>[
@@ -37,6 +38,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
   bool _isScanning = true;
   String? _selectedImagePath;
   final GlobalKey _imageKey = GlobalKey();
+  bool _dialogOpen = false;
 
   @override
   void initState() {
@@ -68,7 +70,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
         controller?.dispose();
         controller = null;
       }
-      
+
       controller = MobileScannerController(
         detectionSpeed: DetectionSpeed.normal,
         facing: CameraFacing.back,
@@ -97,6 +99,8 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
       );
 
       if (pickedFile == null || !mounted) return;
+      // 清走之前嘅訊息，唔好同今次結果重疊
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
       setState(() {
         _selectedImagePath = pickedFile.path;
@@ -124,11 +128,15 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
           .toList();
 
       if (barcodes.isEmpty) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('未在圖片中檢測到條碼')),
         );
         return;
       }
+
+      // 成功就清走舊「未檢測到」訊息，唔好殘留喺結果上面
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
       if (barcodes.length > 1) {
         // 檢測到多個條碼，讓用戶選擇
@@ -267,6 +275,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
               const SizedBox(width: 16),
               TextButton(
                 onPressed: () {
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
                   setState(() {
                     _selectedImagePath = null;
                     _scannedCode = null;
@@ -338,12 +347,15 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
                         controller: controller!,
                         onDetect: (capture) {
                           if (!mounted) return;
-                          
+
                           final List<Barcode> barcodes = capture.barcodes;
                           if (barcodes.isEmpty) return;
 
+                          if (_dialogOpen || _scannedCode != null) return;
+                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
                           if (barcodes.length > 1) {
                             // 如果檢測到多個條碼，讓用戶選擇
+                            _dialogOpen = true;
                             showDialog<void>(
                               context: context,
                               builder: (context) => AlertDialog(
@@ -351,22 +363,25 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
                                 content: SingleChildScrollView(
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
-                                    children: barcodes.map((barcode) => 
-                                      ListTile(
-                                        title: Text(barcode.rawValue ?? '未知條碼'),
-                                        onTap: () {
-                                          setState(() {
-                                            _scannedCode = barcode.rawValue;
-                                            _isScanning = false;
-                                          });
-                                          Navigator.pop(context);
-                                        },
-                                      ),
-                                    ).toList(),
+                                    children: barcodes
+                                        .map(
+                                          (barcode) => ListTile(
+                                            title: Text(
+                                                barcode.rawValue ?? '未知條碼'),
+                                            onTap: () {
+                                              setState(() {
+                                                _scannedCode = barcode.rawValue;
+                                                _isScanning = false;
+                                              });
+                                              Navigator.pop(context);
+                                            },
+                                          ),
+                                        )
+                                        .toList(),
                                   ),
                                 ),
                               ),
-                            );
+                            ).whenComplete(() => _dialogOpen = false);
                           } else {
                             // 如果只有一個條碼，直接顯示
                             final barcode = barcodes.first;
@@ -410,7 +425,8 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
                                       const SizedBox(width: 12),
                                       Expanded(
                                         child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           children: [
                                             const Text(
                                               '掃描到條碼:',
@@ -447,7 +463,8 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
                                   },
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: Colors.blue,
-                                    padding: const EdgeInsets.symmetric(vertical: 16),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 16),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(8),
                                     ),
@@ -489,4 +506,4 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
       ),
     );
   }
-} 
+}

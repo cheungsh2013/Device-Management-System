@@ -16,6 +16,9 @@ import 'package:syncfusion_flutter_pdf/pdf.dart' as syncfusion_pdf;
 import '../models/device.dart';
 import '../models/device_type.dart';
 import '../models/device_status.dart';
+import '../models/project.dart';
+import '../services/project_service.dart';
+import '../services/device_export.dart';
 import '../services/excel_service.dart';
 import '../services/pdf_service.dart';
 import '../services/html_report_service.dart';
@@ -33,13 +36,15 @@ import '../adapters/hive_adapters.dart';
 import 'package:html/parser.dart' as html;
 
 // 設備列表提供者
-final deviceListProvider =
-    StateNotifierProvider<DeviceListNotifier, AsyncValue<List<Device>>>((ref) {
-  return DeviceListNotifier();
+final deviceListProvider = StateNotifierProvider.family<DeviceListNotifier,
+    AsyncValue<List<Device>>, String>((ref, projectId) {
+  return DeviceListNotifier(projectId);
 });
 
 class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
-  DeviceListNotifier() : super(const AsyncValue.loading()) {
+  final String projectId;
+
+  DeviceListNotifier(this.projectId) : super(const AsyncValue.loading()) {
     loadDevices();
   }
 
@@ -48,10 +53,8 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
   Future<void> loadDevices() async {
     try {
       state = const AsyncValue.loading();
-      final box = await Hive.openBox<Device>('devices');
-
-      // 使用 getAll 方法獲取所有設備
-      final devices = box.values.toList();
+      // 舊設備先遷移入預設 Project，再只攞呢個 Project 嘅設備
+      final devices = await ProjectService().devicesForProject(projectId);
 
       state = AsyncValue.data(devices);
     } catch (e, stack) {
@@ -79,7 +82,7 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
     }
   }
 
-  Future<String> exportDevicesToPdf() async {
+  Future<String> exportDevicesToPdf({String? fileName}) async {
     try {
       final pdfService = PdfService();
       final devices = value ?? [];
@@ -92,6 +95,7 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
       final result = await pdfService.exportDevices(
         devices,
         theme: '設備清單',
+        fileName: fileName,
       );
 
       if (!mounted) {
@@ -119,7 +123,7 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
     }
   }
 
-  Future<void> exportDevicesToExcel() async {
+  Future<void> exportDevicesToExcel({String? fileName}) async {
     try {
       final devices = value ?? [];
 
@@ -127,7 +131,8 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
         throw Exception('沒有可導出的設備數據');
       }
 
-      final result = await ExcelService.exportDevicesToExcel(devices);
+      final result =
+          await ExcelService.exportDevicesToExcel(devices, fileName: fileName);
 
       await result.when(
         success: (file) async {
@@ -145,7 +150,7 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
   /// 回傳匯入數量；null 代表用戶取消選檔（唔係失敗），0 代表無可匯入數據。
   /// Hive 寫入全部 await 完成先回傳，UI 先至可以顯示成功訊息。
   Future<int?> importDevices() async {
-    final result = await ExcelService.importDevices();
+    final result = await ExcelService.importDevices(projectId: projectId);
     if (!result.isSuccess) {
       final message = result.error ?? '選擇文件失敗';
       // 用戶取消選檔唔當失敗，唔好彈「導入失敗」
@@ -164,9 +169,14 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
 
   Future<void> deleteAllDevices() async {
     try {
-      print('嘗試刪除所有設備');
+      print('嘗試刪除呢個 Project 嘅所有設備');
       final box = await Hive.openBox<Device>('devices');
-      await box.clear(); // 清空整個box
+      // 只刪呢個 Project，唔好影響其他舖頭
+      final keys = box.values
+          .where((d) => d.projectId == projectId)
+          .map((d) => d.id)
+          .toList();
+      await box.deleteAll(keys);
       print('所有設備刪除成功');
       await refresh();
     } catch (e, stack) {
@@ -178,7 +188,9 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
 }
 
 class DeviceListScreen extends ConsumerStatefulWidget {
-  const DeviceListScreen({super.key});
+  final Project project;
+
+  const DeviceListScreen({super.key, required this.project});
 
   @override
   ConsumerState<DeviceListScreen> createState() => _DeviceListScreenState();
@@ -207,7 +219,7 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
     try {
       await registerAdapters();
       await Hive.openBox<Device>('devices');
-      ref.read(deviceListProvider.notifier).loadDevices();
+      ref.read(deviceListProvider(widget.project.id).notifier).loadDevices();
     } catch (e) {
       print('初始化數據時出錯: $e');
     } finally {
@@ -235,7 +247,7 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('設備列表'),
+        title: Text(widget.project.name),
         actions: [
           IconButton(
             icon: const Icon(Icons.search),
@@ -436,13 +448,16 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
           final result = await Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (context) => const AddDeviceScreen(),
+              builder: (context) =>
+                  AddDeviceScreen(projectId: widget.project.id),
             ),
           );
 
           if (result == true && mounted) {
             // 刷新設備列表
-            await ref.read(deviceListProvider.notifier).refresh();
+            await ref
+                .read(deviceListProvider(widget.project.id).notifier)
+                .refresh();
             if (!mounted) return;
             // 顯示成功消息
             ScaffoldMessenger.of(context).showSnackBar(
@@ -522,7 +537,7 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   }
 
   Widget _buildDeviceList() {
-    final devicesAsync = ref.watch(deviceListProvider);
+    final devicesAsync = ref.watch(deviceListProvider(widget.project.id));
 
     return devicesAsync.when(
       data: (devices) {
@@ -632,7 +647,9 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
         // 先隱藏，等 Hive 真係刪完先至顯示成功；失敗就還原顯示
         setState(() => _pendingDeleteIds.add(device.id));
         try {
-          await ref.read(deviceListProvider.notifier).deleteDevice(device.id);
+          await ref
+              .read(deviceListProvider(widget.project.id).notifier)
+              .deleteDevice(device.id);
           if (!mounted) return;
           setState(() => _pendingDeleteIds.remove(device.id));
           ScaffoldMessenger.of(context).showSnackBar(
@@ -644,7 +661,9 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
         } catch (e) {
           if (!mounted) return;
           setState(() => _pendingDeleteIds.remove(device.id));
-          await ref.read(deviceListProvider.notifier).refresh();
+          await ref
+              .read(deviceListProvider(widget.project.id).notifier)
+              .refresh();
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -673,7 +692,9 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
             );
 
             if (result == true && mounted) {
-              await ref.read(deviceListProvider.notifier).refresh();
+              await ref
+                  .read(deviceListProvider(widget.project.id).notifier)
+                  .refresh();
             }
           },
           borderRadius: BorderRadius.circular(16),
@@ -740,8 +761,9 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('確認刪除所有設備'),
-          content: const Text('確定要刪除所有設備嗎？\n此操作不可恢復！'),
+          title: const Text('確認刪除此 Project 所有設備'),
+          content: Text(
+              '確定要刪除「${widget.project.name}」入面所有設備嗎？\n其他 Project 唔受影響，此操作不可恢復！'),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
@@ -758,7 +780,9 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
 
     if (result == true && mounted) {
       try {
-        await ref.read(deviceListProvider.notifier).deleteAllDevices();
+        await ref
+            .read(deviceListProvider(widget.project.id).notifier)
+            .deleteAllDevices();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -780,16 +804,66 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
     }
   }
 
+  /// 匯出前先俾用戶改檔案名（預設 Project 名），撳「確定」先去下一步。
+  /// 回傳 null 代表取消，唔好繼續匯出。
+  Future<String?> _askExportFileName(String extension) async {
+    final controller = TextEditingController(text: widget.project.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('匯出檔案名稱'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: '檔案名稱',
+            suffixText: '.$extension',
+          ),
+          onSubmitted: (value) {
+            if (value.trim().isNotEmpty) {
+              Navigator.pop(dialogContext, value.trim());
+            }
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () {
+              final value = controller.text.trim();
+              if (value.isEmpty) {
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(content: Text('請輸入檔案名稱')),
+                );
+                return;
+              }
+              Navigator.pop(dialogContext, value);
+            },
+            child: const Text('確定'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null) return null;
+    return sanitizeExportFileName(name, fallback: widget.project.name);
+  }
+
   Future<void> _exportToExcel() async {
+    final fileName = await _askExportFileName('xlsx');
+    if (fileName == null || !mounted) return;
     setState(() {
       _isLoading = true;
     });
 
     try {
-      final devicesAsync = ref.read(deviceListProvider);
+      final devicesAsync = ref.read(deviceListProvider(widget.project.id));
       if (devicesAsync.value != null) {
-        final result =
-            await ExcelService.exportDevicesToExcel(devicesAsync.value!);
+        final result = await ExcelService.exportDevicesToExcel(
+            devicesAsync.value!,
+            fileName: fileName);
         if (result.isSuccess && result.data != null) {
           // 使用 share_plus 分享文件
           await Share.shareXFiles(
@@ -824,11 +898,14 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   }
 
   Future<void> _exportToPdf() async {
+    final fileName = await _askExportFileName('pdf');
+    if (fileName == null || !mounted) return;
     setState(() => _isLoading = true);
     try {
-      final devicesAsync = ref.read(deviceListProvider);
+      final devicesAsync = ref.read(deviceListProvider(widget.project.id));
       if (devicesAsync.value != null) {
-        final result = await PdfService().exportDevices(devicesAsync.value!);
+        final result = await PdfService()
+            .exportDevices(devicesAsync.value!, fileName: fileName);
         await result.when(
           success: (file) async {
             if (!context.mounted) return;
@@ -866,12 +943,15 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   }
 
   Future<void> _exportToHtml() async {
+    final fileName = await _askExportFileName('html');
+    if (fileName == null || !mounted) return;
     setState(() => _isLoading = true);
     try {
-      final devicesAsync = ref.read(deviceListProvider);
+      final devicesAsync = ref.read(deviceListProvider(widget.project.id));
       if (devicesAsync.value != null) {
-        final filePath =
-            await HtmlReportService.exportDevicesToHtml(devicesAsync.value!);
+        final filePath = await HtmlReportService.exportDevicesToHtml(
+            devicesAsync.value!,
+            fileName: fileName);
         // 使用 share_plus 分享文件
         await Share.shareXFiles(
           [XFile(filePath)],
@@ -896,7 +976,9 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   Future<void> _importFromExcel() async {
     setState(() => _isLoading = true);
     try {
-      final count = await ref.read(deviceListProvider.notifier).importDevices();
+      final count = await ref
+          .read(deviceListProvider(widget.project.id).notifier)
+          .importDevices();
       if (!mounted) return;
       if (count == null) {
         // 用戶取消選檔：唔顯示成功，亦唔顯示失敗
@@ -915,7 +997,8 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
       // Hive 寫入已經 await 完成，先至顯示成功
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(ExcelService.lastImportSummary?.message ?? '成功導入 $count 個設備'),
+          content: Text(
+              ExcelService.lastImportSummary?.message ?? '成功導入 $count 個設備'),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -931,7 +1014,6 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
       if (mounted) setState(() => _isLoading = false);
     }
   }
-
 
   Future<void> _importTemplate() async {
     setState(() => _isLoading = true);
@@ -956,7 +1038,8 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
         );
         return;
       }
-      final devices = await ExcelService.importDevicesFromExcel(File(filePath));
+      final devices = await ExcelService.importDevicesFromExcel(File(filePath),
+          projectId: widget.project.id);
       if (devices.isEmpty) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -970,12 +1053,13 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
       }
       final box = await Hive.openBox<Device>('devices');
       await box.putAll({for (final device in devices) device.id: device});
-      await ref.read(deviceListProvider.notifier).refresh();
+      await ref.read(deviceListProvider(widget.project.id).notifier).refresh();
       if (!mounted) return;
       // Hive 寫入已經 await 完成，先至顯示成功
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(ExcelService.lastImportSummary?.message ?? '成功導入 ${devices.length} 個設備'),
+          content: Text(ExcelService.lastImportSummary?.message ??
+              '成功導入 ${devices.length} 個設備'),
           duration: const Duration(seconds: 3),
         ),
       );

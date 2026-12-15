@@ -49,6 +49,10 @@ class Device extends HiveObject {
   @HiveField(13)
   final DateTime? lastUpdated;
 
+  /// 所屬 Project（舖頭）id；舊資料為 null，遷移時放入預設 Project。
+  @HiveField(14)
+  final String? projectId;
+
   Device({
     required this.id,
     required this.name,
@@ -64,7 +68,28 @@ class Device extends HiveObject {
     this.dynamicFields,
     this.createdAt,
     this.lastUpdated,
+    this.projectId,
   });
+
+  Device copyWith({String? projectId, String? name}) {
+    return Device(
+      id: id,
+      name: name ?? this.name,
+      deviceModel: deviceModel,
+      serialNumber: serialNumber,
+      type: type,
+      status: status,
+      buildingName: buildingName,
+      floor: floor,
+      room: room,
+      customFields: customFields,
+      photoPath: photoPath,
+      dynamicFields: dynamicFields,
+      createdAt: createdAt,
+      lastUpdated: lastUpdated,
+      projectId: projectId ?? this.projectId,
+    );
+  }
 
   String get location => [
     buildingName,
@@ -88,6 +113,7 @@ class Device extends HiveObject {
       'dynamicFields': dynamicFields,
       'createdAt': createdAt?.toIso8601String(),
       'lastUpdated': lastUpdated?.toIso8601String(),
+      'projectId': projectId,
     };
   }
 
@@ -157,6 +183,7 @@ class Device extends HiveObject {
       lastUpdated: json['lastUpdated'] != null
           ? DateTime.parse(json['lastUpdated'] as String)
           : null,
+      projectId: json['projectId'] as String?,
     );
   }
 }

@@ -20,7 +20,9 @@ import '../models/device_type.dart';
 import '../models/device_status.dart';
 
 class AddDeviceScreen extends ConsumerStatefulWidget {
-  const AddDeviceScreen({super.key});
+  final String projectId;
+
+  const AddDeviceScreen({super.key, required this.projectId});
 
   @override
   ConsumerState<AddDeviceScreen> createState() => _AddDeviceScreenState();
@@ -338,7 +340,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
   List<Widget> _buildFormFields() {
     final List<Widget> fields = [];
 
-    if (_formFields == null || _formFields!.isEmpty) {
+    if (_formFields == null) {
       return _buildDefaultFormFields();
     }
 
@@ -427,8 +429,8 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
           border: const OutlineInputBorder(),
         ),
         validator: (value) {
-          // 設備名稱喺新增/編輯都必須填，純空白唔算
-          if (value == null || value.trim().isEmpty) {
+          // 冇核心欄位：必填與否完全跟表單設置
+          if (field.isRequired && (value == null || value.trim().isEmpty)) {
             return '請輸入${field.name}';
           }
           return null;
@@ -475,8 +477,12 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
             onPressed: _scanBarcode,
           ),
         ),
-        // SN 喺新增/編輯都係選填（掃到就填，填咗會 trim 後儲存）
-        validator: (value) => null,
+        validator: (value) {
+          if (field.isRequired && (value == null || value.trim().isEmpty)) {
+            return '請輸入${field.name}';
+          }
+          return null;
+        },
       ),
     );
   }
@@ -835,6 +841,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
           status: _selectedStatus,
           photoPath: _photoFile?.path,
           dynamicFields: _collectDynamicFields(),
+          projectId: widget.projectId,
           createdAt: DateTime.now(),
           lastUpdated: DateTime.now(),
         );
@@ -1069,12 +1076,12 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
 
   // 根據字段ID獲取必填狀態
   bool _isFieldRequired(String fieldId) {
-    if (_formFields == null) return fieldId == 'name';
+    if (_formFields == null) return false;
 
     final field = _formFields!.firstWhere(
       (field) => field.id == fieldId,
-      orElse: () => FormFieldConfig(
-          id: fieldId, name: fieldId, order: 0, isRequired: fieldId == 'name'),
+      orElse: () =>
+          FormFieldConfig(id: fieldId, name: fieldId, order: 0),
     );
 
     return field.isRequired;
