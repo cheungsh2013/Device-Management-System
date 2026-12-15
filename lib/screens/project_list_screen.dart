@@ -2,16 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../models/project.dart';
 import '../services/project_service.dart';
+import '../widgets/text_input_dialog.dart';
 import 'device_list_screen.dart';
-import 'scan_screen.dart';
 
 /// Project（舖頭）列表：撳「設備管理」先入呢度，
 /// 揀咗邊間舖頭先入嗰間嘅設備列表。
 class ProjectListScreen extends StatefulWidget {
-  /// true 時揀完 Project 直接去掃描（歡迎頁「掃描設備」入口）。
-  final bool scanMode;
-
-  const ProjectListScreen({super.key, this.scanMode = false});
+  const ProjectListScreen({super.key});
 
   @override
   State<ProjectListScreen> createState() => _ProjectListScreenState();
@@ -54,48 +51,16 @@ class _ProjectListScreenState extends State<ProjectListScreen> {
     required String title,
     String initial = '',
     required String confirmLabel,
-  }) async {
-    final controller = TextEditingController(text: initial);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Project 名稱（舖頭名）',
-            hintText: '例如：尖沙咀分店',
-          ),
-          onSubmitted: (value) {
-            if (value.trim().isNotEmpty) {
-              Navigator.pop(dialogContext, value.trim());
-            }
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () {
-              final value = controller.text.trim();
-              if (value.isEmpty) {
-                ScaffoldMessenger.of(dialogContext).showSnackBar(
-                  const SnackBar(content: Text('請輸入 Project 名稱')),
-                );
-                return;
-              }
-              Navigator.pop(dialogContext, value);
-            },
-            child: Text(confirmLabel),
-          ),
-        ],
-      ),
+  }) {
+    return showTextInputDialog(
+      context,
+      title: title,
+      label: 'Project 名稱（舖頭名）',
+      hint: '例如：尖沙咀分店',
+      initial: initial,
+      confirmLabel: confirmLabel,
+      emptyMessage: '請輸入 Project 名稱',
     );
-    controller.dispose();
-    return name;
   }
 
   Future<void> _createProject() async {
@@ -148,17 +113,10 @@ class _ProjectListScreenState extends State<ProjectListScreen> {
   }
 
   Future<void> _openProject(Project project) async {
-    if (widget.scanMode) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => ScanScreen(project: project)),
-      );
-    } else {
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => DeviceListScreen(project: project)),
-      );
-    }
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => DeviceListScreen(project: project)),
+    );
     if (mounted) await _load();
   }
 
@@ -166,7 +124,7 @@ class _ProjectListScreenState extends State<ProjectListScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.scanMode ? '揀 Project 掃描' : 'Project 列表'),
+        title: const Text('Project 列表'),
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())

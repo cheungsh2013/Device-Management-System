@@ -71,7 +71,11 @@ void main() {
 
     expect(html, contains(expectedUri));
     expect(html, contains('class="table-photo"'));
-    expect(html, contains('class="card-photo-thumb"'));
+    // 卡片視圖只留頂部大圖，唔再重複「照片」縮圖行
+    expect(html, isNot(contains('card-photo-thumb')));
+    expect(html, contains('class="card-image"'));
+    // 同一張相只出現兩次：表格縮圖 + 卡片大圖
+    expect(expectedUri.allMatches(html).length, 2);
     // 長路徑唔可以出現喺匯出檔入面
     expect(html, isNot(contains(photoFile.path)));
     expect(html, isNot(contains('/data/user/0/')));

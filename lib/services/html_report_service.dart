@@ -114,13 +114,6 @@ class HtmlReportService {
       border-radius: 4px;
       display: block;
     }
-    .card-photo-thumb {
-      max-width: 120px;
-      max-height: 120px;
-      object-fit: cover;
-      border-radius: 4px;
-      display: block;
-    }
     .card-image {
       width: 100%;
       height: 200px;
@@ -271,7 +264,7 @@ class HtmlReportService {
             </div>
             $imageHtml
             <div class="card-content">
-              ${columns.map((c) => _cardRow(device, c, photoUri)).join()}
+              ${columns.where((c) => c.key != 'photo').map((c) => _cardRow(device, c)).join()}
             </div>
           </div>
         ''');
@@ -304,14 +297,9 @@ class HtmlReportService {
     }
   }
 
-  static String _cardRow(Device device, ExportColumn column, String? photoUri) {
+  static String _cardRow(Device device, ExportColumn column) {
+    // 卡片頂已經有大圖，照片欄唔再重複一行縮圖。
     final label = _escapeHtml(column.header);
-    if (column.key == 'photo') {
-      final value = photoUri == null
-          ? ''
-          : '<img src="$photoUri" class="card-photo-thumb" alt="設備圖片">';
-      return '<div class="card-row"><span class="card-label">$label:</span><span class="card-value">$value</span></div>';
-    }
     final value = _escapeHtml(deviceColumnValue(device, column));
     return '<div class="card-row"><span class="card-label">$label:</span><span class="card-value">$value</span></div>';
   }

@@ -143,8 +143,8 @@ class _WeatherHeaderState extends State<WeatherHeader> {
                 '體感 ${info.apparentTemp.round()}°C · 濕度 ${info.humidity}%'
                 '${info.precipProbNextHours != null ? ' · 落雨機會 ${info.precipProbNextHours}%' : ''}',
                 style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+                softWrap: true,
               ),
               const SizedBox(height: 4),
               Row(

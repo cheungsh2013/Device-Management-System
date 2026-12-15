@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'project_list_screen.dart';
+import 'scan_screen.dart';
 import 'notes_screen.dart';
 import 'report_screen.dart';
 import '../services/device_service.dart';
@@ -367,15 +368,8 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   }
 
   Widget _buildMainContentArea() {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 500),
-      curve: Curves.easeOutBack,
-      transform: Matrix4.translationValues(
-        0,
-        _isExpanded ? -50 : 0,
-        0,
-      ),
-      child: SingleChildScrollView(
+    // 唔好再向上 translate：之前 -50 會令大卡遮住上面天氣卡。
+    return SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -404,7 +398,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                 ),
                 _buildFeatureCard(
                   title: '掃描設備',
-                  description: '掃描 SN 碼查找設備',
+                  description: '掃描 QR code / 條碼',
                   icon: Icons.qr_code_scanner,
                   color: Colors.orange,
                   onTap: () => _navigateToScanScreen(),
@@ -435,7 +429,6 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
             const SizedBox(height: 10),
           ],
         ),
-      ),
     );
   }
 
@@ -543,12 +536,10 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
   }
 
   void _navigateToScanScreen() {
-    // 掃描都先揀 Project，只喺嗰間舖頭入面搵設備
+    // 純 QR code / 條碼掃描，唔使先揀 Project，同設備資料無關
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (context) => const ProjectListScreen(scanMode: true),
-      ),
+      MaterialPageRoute(builder: (context) => const ScanScreen()),
     );
   }
 

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../widgets/text_input_dialog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
@@ -807,46 +808,14 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   /// 匯出前先俾用戶改檔案名（預設 Project 名），撳「確定」先去下一步。
   /// 回傳 null 代表取消，唔好繼續匯出。
   Future<String?> _askExportFileName(String extension) async {
-    final controller = TextEditingController(text: widget.project.name);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('匯出檔案名稱'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: '檔案名稱',
-            suffixText: '.$extension',
-          ),
-          onSubmitted: (value) {
-            if (value.trim().isNotEmpty) {
-              Navigator.pop(dialogContext, value.trim());
-            }
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () {
-              final value = controller.text.trim();
-              if (value.isEmpty) {
-                ScaffoldMessenger.of(dialogContext).showSnackBar(
-                  const SnackBar(content: Text('請輸入檔案名稱')),
-                );
-                return;
-              }
-              Navigator.pop(dialogContext, value);
-            },
-            child: const Text('確定'),
-          ),
-        ],
-      ),
+    final name = await showTextInputDialog(
+      context,
+      title: '匯出檔案名稱',
+      label: '檔案名稱',
+      initial: widget.project.name,
+      suffixText: '.$extension',
+      emptyMessage: '請輸入檔案名稱',
     );
-    controller.dispose();
     if (name == null) return null;
     return sanitizeExportFileName(name, fallback: widget.project.name);
   }

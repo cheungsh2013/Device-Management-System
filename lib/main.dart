@@ -6,6 +6,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'screens/welcome_screen.dart';
 import 'screens/notes_screen.dart';
 import 'screens/project_list_screen.dart';
+import 'screens/scan_screen.dart';
 import 'adapters/hive_adapters.dart';
 import 'package:device_management_new/models/form_field_config.dart';
 import 'package:device_management_new/screens/form_config_screen.dart';
@@ -215,9 +216,9 @@ class MyApp extends StatelessWidget {
       routes: {
         '/form-config': (context) => const FormConfigScreen(),
         '/ocr': (context) => const OCRScreen(),
-        '/scan': (context) => const ProjectListScreen(scanMode: true),
+        '/scan': (context) => const ScanScreen(),
         '/notes': (context) => const NotesScreen(),
-        // No '/device' route: scan lookup pushes EditDeviceScreen directly.
+        // No '/device' route.
       },
     );
   }

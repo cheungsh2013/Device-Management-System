@@ -82,59 +82,13 @@ class _NotesScreenState extends State<NotesScreen> {
   }
 
   Future<void> _showNoteDialog({Note? note}) async {
-    final titleController = TextEditingController(text: note?.title ?? '');
-    final contentController =
-        TextEditingController(text: note?.content ?? '');
-
-    final result = await showDialog<bool>(
+    final result = await showDialog<({String title, String content})>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(note == null ? '新增筆記' : '編輯筆記'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleController,
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  labelText: '標題（可留空）',
-                  hintText: '例如：邊間舖頭要跟進',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: contentController,
-                maxLines: 6,
-                minLines: 3,
-                autofocus: note == null,
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  labelText: '內容',
-                  hintText: '輸入筆記內容',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('儲存'),
-          ),
-        ],
-      ),
+      builder: (_) => _NoteDialog(note: note),
     );
-
-    final title = titleController.text.trim();
-    final content = contentController.text.trim();
-    titleController.dispose();
-    contentController.dispose();
-    if (result != true || !mounted) return;
+    if (result == null || !mounted) return;
+    final title = result.title;
+    final content = result.content;
     if (title.isEmpty && content.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('標題同內容唔可以同時空白')),
@@ -362,6 +316,77 @@ class _NotesScreenState extends State<NotesScreen> {
                 );
               },
             ),
+    );
+  }
+}
+
+/// 筆記編輯對話框：controller 由自己 State 擁有並釋放，
+/// 避免 showDialog 完成後即 dispose 觸發 '_dependents.isEmpty' 紅畫面。
+class _NoteDialog extends StatefulWidget {
+  final Note? note;
+  const _NoteDialog({this.note});
+
+  @override
+  State<_NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends State<_NoteDialog> {
+  late final _titleController =
+      TextEditingController(text: widget.note?.title ?? '');
+  late final _contentController =
+      TextEditingController(text: widget.note?.content ?? '');
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _contentController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.note == null ? '新增筆記' : '編輯筆記'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _titleController,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                labelText: '標題（可留空）',
+                hintText: '例如：邊間舖頭要跟進',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _contentController,
+              maxLines: 6,
+              minLines: 3,
+              autofocus: widget.note == null,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                labelText: '內容',
+                hintText: '輸入筆記內容',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop((
+            title: _titleController.text.trim(),
+            content: _contentController.text.trim(),
+          )),
+          child: const Text('儲存'),
+        ),
+      ],
     );
   }
 }
