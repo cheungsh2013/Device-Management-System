@@ -1,0 +1,8 @@
+---
+description: 
+globs: 
+alwaysApply: false
+---
+- 當使用者提出需求時，先檢查/建立 `readme.md` 作為專案說明書；
+- 編寫程式碼時需完善註釋，設計模組化結構；
+- 每次互動後更新 `readme.md`，記錄問題與改進方案[citation:8].

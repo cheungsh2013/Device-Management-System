@@ -1,0 +1,90 @@
+name: device_management
+description: A new Flutter project.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.2
+  provider: ^6.1.1
+  sqflite: ^2.3.2
+  path: ^1.8.3
+  intl: ^0.18.1
+  freezed_annotation: ^2.4.1
+  json_annotation: ^4.8.1
+  uuid: ^3.0.7
+  file_picker: ^6.1.1
+  path_provider: ^2.1.1
+  share_plus: ^7.0.0
+  open_file: ^3.3.1
+  mobile_scanner: ^3.5.5
+  permission_handler: ^11.0.1
+  firebase_core: ^2.24.2
+  cloud_firestore: ^4.13.6
+  firebase_storage: ^11.5.6
+  firebase_auth: ^4.15.3
+  google_sign_in: ^6.1.6
+  syncfusion_flutter_core: ^23.1.44
+  syncfusion_flutter_pdf: ^23.1.44
+  syncfusion_flutter_xlsio: ^23.1.44
+  syncfusion_flutter_datagrid: ^23.1.44
+  syncfusion_flutter_charts: ^23.1.44
+  syncfusion_flutter_gauges: ^23.1.44
+  syncfusion_flutter_sliders: ^23.1.44
+  syncfusion_flutter_calendar: ^23.1.44
+  syncfusion_flutter_datepicker: ^23.1.44
+  syncfusion_flutter_treemap: ^23.1.44
+  syncfusion_flutter_barcodes: ^23.1.44
+  syncfusion_flutter_maps: ^23.1.44
+  syncfusion_flutter_signaturepad: ^23.1.44
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^2.0.3
+  build_runner: ^2.4.7
+  freezed: ^2.4.1
+  json_serializable: ^6.7.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/icons/
+    - assets/fonts/
+  
+  fonts:
+    - family: NotoSansTC
+      fonts:
+        - asset: assets/fonts/NotoSansTC-Regular.ttf
+          weight: 400
+          
+# 應用圖標配置
+flutter_launcher_icons:
+  android: "ic_launcher"
+  ios: true
+  image_path: "assets/app_icon.png"
+  min_sdk_android: 21
+  remove_alpha_ios: true
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/app_icon_foreground.png"
+  web:
+    generate: false
+  windows:
+    generate: false
+  macos:
+    generate: false
+
+# 啟動屏幕配置
+flutter_native_splash:
+  color: "#FFFFFF"
+  image: "assets/splash_icon.png"
+  android_12:
+    icon_background_color: "#FFFFFF"
+    image: "assets/splash_icon.png"
+  ios: true
+  web: false 
