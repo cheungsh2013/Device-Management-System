@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_barcode_scanner/flutter_barcode_scanner.dart';
+import 'barcode_scanner_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../view_models/device_view_model.dart';
 
@@ -22,14 +22,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     });
 
     try {
-      final barcodeScanRes = await FlutterBarcodeScanner.scanBarcode(
-        '#ff6666',
-        '取消',
-        true,
-        ScanMode.BARCODE,
+      final barcodeScanRes = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(builder: (context) => const BarcodeScannerScreen()),
       );
 
-      if (barcodeScanRes != '-1') {
+      if (barcodeScanRes != null && barcodeScanRes.isNotEmpty) {
         setState(() {
           _scannedSN = barcodeScanRes;
         });
