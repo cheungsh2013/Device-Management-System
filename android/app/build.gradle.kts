@@ -7,6 +7,7 @@ plugins {
 android {
     namespace = "com.device_management_new"
     compileSdk = flutter.compileSdkVersion
+    compileSdkExtension = 19
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
