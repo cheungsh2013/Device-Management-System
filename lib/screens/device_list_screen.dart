@@ -31,10 +31,10 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../adapters/hive_adapters.dart';
 import 'package:html/parser.dart' as html;
-import '../providers/device_list_provider.dart';
 
 // 設備列表提供者
-final deviceListProvider = StateNotifierProvider<DeviceListNotifier, AsyncValue<List<Device>>>((ref) {
+final deviceListProvider =
+    StateNotifierProvider<DeviceListNotifier, AsyncValue<List<Device>>>((ref) {
   return DeviceListNotifier();
 });
 
@@ -49,10 +49,10 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
     try {
       state = const AsyncValue.loading();
       final box = await Hive.openBox<Device>('devices');
-      
+
       // 使用 getAll 方法獲取所有設備
       final devices = box.values.toList();
-      
+
       state = AsyncValue.data(devices);
     } catch (e, stack) {
       print('獲取設備列表時出錯: $e');
@@ -83,22 +83,22 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
     try {
       final pdfService = PdfService();
       final devices = value ?? [];
-      
+
       if (devices.isEmpty) {
         throw Exception('沒有可導出的設備數據');
       }
-      
+
       print('準備導出 ${devices.length} 個設備');
       final result = await pdfService.exportDevices(
         devices,
         theme: '設備清單',
       );
-      
+
       if (!mounted) {
         print('Widget 已卸載，取消導出');
         throw Exception('Widget 已卸載，取消導出');
       }
-      
+
       String filePath = '';
       result.when(
         success: (file) {
@@ -110,7 +110,7 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
           throw Exception('PDF 導出失敗: $message');
         },
       );
-      
+
       return filePath;
     } catch (e, stack) {
       print('PDF 導出過程中發生異常: $e');
@@ -122,14 +122,14 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
   Future<void> exportDevicesToExcel() async {
     try {
       final devices = value ?? [];
-      
+
       if (devices.isEmpty) {
         throw Exception('沒有可導出的設備數據');
       }
-      
+
       final result = await ExcelService.exportDevicesToExcel(devices);
-      
-      result.when(
+
+      await result.when(
         success: (file) async {
           await Share.shareXFiles([XFile(file.path)]);
         },
@@ -142,27 +142,24 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
     }
   }
 
-  Future<void> importDevices() async {
-    try {
-      final result = await ExcelService.importDevices();
-      
-      result.when(
-        success: (devices) async {
-          final box = await Hive.openBox<Device>('devices');
-          for (var device in devices) {
-            await box.put(device.id, device);
-          }
-          await refresh();
-        },
-        failure: (message) {
-          throw Exception('Excel 導入失敗: $message');
-        },
-      );
-    } catch (e, stack) {
-      print('Excel 導入過程中發生異常: $e');
-      print('錯誤堆棧: $stack');
-      throw Exception('Excel 導入過程中發生異常: $e');
+  /// 回傳匯入數量；null 代表用戶取消選檔（唔係失敗），0 代表無可匯入數據。
+  /// Hive 寫入全部 await 完成先回傳，UI 先至可以顯示成功訊息。
+  Future<int?> importDevices() async {
+    final result = await ExcelService.importDevices();
+    if (!result.isSuccess) {
+      final message = result.error ?? '選擇文件失敗';
+      // 用戶取消選檔唔當失敗，唔好彈「導入失敗」
+      if (message.contains('取消') || message.contains('未選擇')) {
+        return null;
+      }
+      throw Exception('Excel 導入失敗: $message');
     }
+    final devices = result.data ?? const <Device>[];
+    if (devices.isEmpty) return 0;
+    final box = await Hive.openBox<Device>('devices');
+    await box.putAll({for (final device in devices) device.id: device});
+    await refresh();
+    return devices.length;
   }
 
   Future<void> deleteAllDevices() async {
@@ -177,45 +174,6 @@ class DeviceListNotifier extends StateNotifier<AsyncValue<List<Device>>> {
       print('錯誤堆棧: $stack');
       throw Exception('刪除所有設備失敗: $e');
     }
-  }
-}
-
-class DeviceSearchDelegate extends SearchDelegate<String> {
-  final Function(String) onSearch;
-
-  DeviceSearchDelegate({required this.onSearch});
-
-  @override
-  List<Widget>? buildActions(BuildContext context) {
-    return [
-      IconButton(
-        icon: const Icon(Icons.clear),
-        onPressed: () {
-          query = '';
-        },
-      ),
-    ];
-  }
-
-  @override
-  Widget? buildLeading(BuildContext context) {
-    return IconButton(
-      icon: const Icon(Icons.arrow_back),
-      onPressed: () {
-        close(context, '');
-      },
-    );
-  }
-
-  @override
-  Widget buildResults(BuildContext context) {
-    onSearch(query);
-    return Container();
-  }
-
-  @override
-  Widget buildSuggestions(BuildContext context) {
-    return Container();
   }
 }
 
@@ -234,7 +192,10 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   String _searchQuery = '';
   String _sortBy = 'name';
   DeviceStatus? _selectedStatus;
-  
+  final FocusNode _searchFocusNode = FocusNode();
+  // 滑動刪除進行中嘅設備：先喺列表隱藏，刪除失敗就移除標記還原顯示
+  final Set<String> _pendingDeleteIds = {};
+
   @override
   void initState() {
     super.initState();
@@ -250,9 +211,25 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
     } catch (e) {
       print('初始化數據時出錯: $e');
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _searchQuery = '');
+  }
+
+  void _clearAllFilters() {
+    _searchController.clear();
+    setState(() {
+      _searchQuery = '';
+      _selectedStatus = null;
+    });
+  }
+
+  bool get _hasActiveFilter =>
+      _searchQuery.trim().isNotEmpty || _selectedStatus != null;
 
   @override
   Widget build(BuildContext context) {
@@ -262,18 +239,8 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.search),
-            onPressed: () {
-              showSearch(
-                context: context,
-                delegate: DeviceSearchDelegate(
-                  onSearch: (query) {
-                    setState(() {
-                      _searchQuery = query;
-                    });
-                  },
-                ),
-              );
-            },
+            tooltip: '搜尋設備',
+            onPressed: () => _searchFocusNode.requestFocus(),
           ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.filter_list),
@@ -282,10 +249,15 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
                 if (value == 'clear') {
                   _selectedStatus = null;
                 } else if (value.startsWith('status_')) {
-                  _selectedStatus = DeviceStatus.values.firstWhere(
-                    (status) => status.toString() == 'DeviceStatus.${value.replaceAll('status_', '')}'
-                  );
+                  final name = value.substring('status_'.length);
+                  for (final status in DeviceStatus.values) {
+                    if (status.name == name) {
+                      _selectedStatus = status;
+                      break;
+                    }
+                  }
                 }
+                // 其他值（例如標題）一律忽略，唔會 crash
               });
             },
             itemBuilder: (context) => [
@@ -296,12 +268,23 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
               const PopupMenuDivider(),
               const PopupMenuItem(
                 value: 'status_header',
-                child: Text('狀態篩選', style: TextStyle(fontWeight: FontWeight.bold)),
+                enabled: false,
+                child:
+                    Text('狀態篩選', style: TextStyle(fontWeight: FontWeight.bold)),
               ),
               ...DeviceStatus.values.map(
                 (status) => PopupMenuItem(
                   value: 'status_${status.name}',
-                  child: _buildStatusChip(status),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildStatusChip(status),
+                      if (_selectedStatus == status) ...[
+                        const SizedBox(width: 8),
+                        const Icon(Icons.check, size: 18),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -407,7 +390,38 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
       ),
       body: Stack(
         children: [
-          _buildDeviceList(),
+          Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: TextField(
+                  controller: _searchController,
+                  focusNode: _searchFocusNode,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: '搜尋名稱 / 型號 / SN / 自訂欄位',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _searchQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear),
+                            tooltip: '清除搜尋',
+                            onPressed: _clearSearch,
+                          ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    isDense: true,
+                  ),
+                  onChanged: (value) {
+                    setState(() => _searchQuery = value);
+                  },
+                ),
+              ),
+              if (_hasActiveFilter) _buildActiveFilterBar(),
+              Expanded(child: _buildDeviceList()),
+            ],
+          ),
           if (_isLoading)
             Container(
               color: Colors.black.withOpacity(0.3),
@@ -425,11 +439,11 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
               builder: (context) => const AddDeviceScreen(),
             ),
           );
-          
+
           if (result == true && mounted) {
             // 刷新設備列表
             await ref.read(deviceListProvider.notifier).refresh();
-            
+            if (!mounted) return;
             // 顯示成功消息
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
@@ -449,12 +463,67 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  // 目前生效嘅搜尋/篩選要睇得見，隨時可以逐個或者全部清除，
+  // 唔會出現「返嚟列表唔知點解少咗設備」嘅隱形篩選。
+  Widget _buildActiveFilterBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                if (_searchQuery.trim().isNotEmpty)
+                  InputChip(
+                    avatar: const Icon(Icons.search, size: 16),
+                    label: Text('搜尋：${_searchQuery.trim()}'),
+                    onDeleted: _clearSearch,
+                  ),
+                if (_selectedStatus != null)
+                  InputChip(
+                    avatar: const Icon(Icons.filter_list, size: 16),
+                    label: Text('狀態：${_getStatusLabel(_selectedStatus!)}'),
+                    onDeleted: () => setState(() => _selectedStatus = null),
+                  ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: _clearAllFilters,
+            child: const Text('清除全部'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  bool _matchesSearch(Device device, String query) {
+    if (query.isEmpty) return true;
+    bool hit(String? value) =>
+        value != null && value.toLowerCase().contains(query);
+    if (hit(device.name) ||
+        hit(device.serialNumber) ||
+        hit(device.deviceModel)) {
+      return true;
+    }
+    // 自訂欄位值（dynamicFields）同舊 customFields 都搜得到
+    if (device.dynamicFields?.values.any(hit) ?? false) return true;
+    if (device.customFields?.any((f) => hit(f.value) || hit(f.label)) ??
+        false) {
+      return true;
+    }
+    return false;
   }
 
   Widget _buildDeviceList() {
     final devicesAsync = ref.watch(deviceListProvider);
-    
+
     return devicesAsync.when(
       data: (devices) {
         if (devices.isEmpty) {
@@ -463,15 +532,12 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
           );
         }
 
+        final query = _searchQuery.trim().toLowerCase();
         var filteredDevices = devices.where((device) {
-          final searchMatch = device.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-              device.serialNumber.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-              device.deviceModel.toLowerCase().contains(_searchQuery.toLowerCase());
-
-          final statusMatch = _selectedStatus == null ||
-              device.status == _selectedStatus;
-
-          return searchMatch && statusMatch;
+          if (_pendingDeleteIds.contains(device.id)) return false;
+          final statusMatch =
+              _selectedStatus == null || device.status == _selectedStatus;
+          return statusMatch && _matchesSearch(device, query);
         }).toList();
 
         // 排序
@@ -492,8 +558,21 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
         });
 
         if (filteredDevices.isEmpty) {
-          return const Center(
-            child: Text('沒有符合條件的設備'),
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('沒有符合條件的設備'),
+                if (_hasActiveFilter) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _clearAllFilters,
+                    icon: const Icon(Icons.clear),
+                    label: const Text('清除搜尋及篩選'),
+                  ),
+                ],
+              ],
+            ),
           );
         }
 
@@ -528,7 +607,7 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
       ),
       direction: DismissDirection.endToStart,
       confirmDismiss: (direction) async {
-        return await showDialog(
+        final confirmed = await showDialog<bool>(
           context: context,
           builder: (BuildContext context) {
             return AlertDialog(
@@ -547,10 +626,15 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
             );
           },
         );
+        return confirmed ?? false;
       },
-      onDismissed: (direction) {
+      onDismissed: (direction) async {
+        // 先隱藏，等 Hive 真係刪完先至顯示成功；失敗就還原顯示
+        setState(() => _pendingDeleteIds.add(device.id));
         try {
-          ref.read(deviceListProvider.notifier).deleteDevice(device.id);
+          await ref.read(deviceListProvider.notifier).deleteDevice(device.id);
+          if (!mounted) return;
+          setState(() => _pendingDeleteIds.remove(device.id));
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('設備「${device.name}」已刪除'),
@@ -558,13 +642,16 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
             ),
           );
         } catch (e) {
+          if (!mounted) return;
+          setState(() => _pendingDeleteIds.remove(device.id));
+          await ref.read(deviceListProvider.notifier).refresh();
+          if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('刪除失敗: $e'),
               duration: const Duration(seconds: 2),
             ),
           );
-          ref.read(deviceListProvider.notifier).refresh();
         }
       },
       child: Card(
@@ -584,9 +671,9 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
                 ),
               ),
             );
-            
+
             if (result == true && mounted) {
-              ref.read(deviceListProvider.notifier).refresh();
+              await ref.read(deviceListProvider.notifier).refresh();
             }
           },
           borderRadius: BorderRadius.circular(16),
@@ -595,7 +682,7 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildDeviceIcon(device.type),
+                _buildDeviceLeading(device),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(
@@ -668,8 +755,8 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
         );
       },
     );
-    
-    if (result == true) {
+
+    if (result == true && mounted) {
       try {
         await ref.read(deviceListProvider.notifier).deleteAllDevices();
         if (mounted) {
@@ -699,9 +786,10 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
     });
 
     try {
-      final devicesAsync = ref.watch(deviceListProvider);
+      final devicesAsync = ref.read(deviceListProvider);
       if (devicesAsync.value != null) {
-        final result = await ExcelService.exportDevicesToExcel(devicesAsync.value!);
+        final result =
+            await ExcelService.exportDevicesToExcel(devicesAsync.value!);
         if (result.isSuccess && result.data != null) {
           // 使用 share_plus 分享文件
           await Share.shareXFiles(
@@ -738,15 +826,17 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   Future<void> _exportToPdf() async {
     setState(() => _isLoading = true);
     try {
-      final devicesAsync = ref.watch(deviceListProvider);
+      final devicesAsync = ref.read(deviceListProvider);
       if (devicesAsync.value != null) {
         final result = await PdfService().exportDevices(devicesAsync.value!);
-        result.when(
+        await result.when(
           success: (file) async {
-            // 使用 share_plus 分享文件
-            await Share.shareXFiles(
-              [XFile(file.path)],
-              text: '設備清單',
+            if (!context.mounted) return;
+            await Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => PdfViewerScreen(filePath: file.path),
+              ),
             );
           },
           failure: (error) {
@@ -778,9 +868,10 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   Future<void> _exportToHtml() async {
     setState(() => _isLoading = true);
     try {
-      final devicesAsync = ref.watch(deviceListProvider);
+      final devicesAsync = ref.read(deviceListProvider);
       if (devicesAsync.value != null) {
-        final filePath = await HtmlReportService.exportDevicesToHtml(devicesAsync.value!);
+        final filePath =
+            await HtmlReportService.exportDevicesToHtml(devicesAsync.value!);
         // 使用 share_plus 分享文件
         await Share.shareXFiles(
           [XFile(filePath)],
@@ -805,100 +896,91 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
   Future<void> _importFromExcel() async {
     setState(() => _isLoading = true);
     try {
-      await ref.read(deviceListProvider.notifier).importDevices();
-      setState(() => _isLoading = false);
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('設備數據已成功導入'),
-          duration: Duration(seconds: 2),
-        ),
-      );
-    } catch (e) {
-      setState(() => _isLoading = false);
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('導入失敗: $e'),
-          duration: const Duration(seconds: 2),
-        ),
-      );
-    }
-  }
-
-  Future<void> _importFromPdf() async {
-    setState(() => _isLoading = true);
-    try {
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf'],
-      );
-
-      if (result.isNotEmpty) {
-        final file = File(result.single.path!);
-        // TODO: 實現 PDF 導入邏輯
-        setState(() => _isLoading = false);
-        if (!context.mounted) return;
+      final count = await ref.read(deviceListProvider.notifier).importDevices();
+      if (!mounted) return;
+      if (count == null) {
+        // 用戶取消選檔：唔顯示成功，亦唔顯示失敗
+        return;
+      }
+      if (count == 0) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('PDF 導入功能正在開發中'),
-            duration: Duration(seconds: 2),
+            content: Text('沒有找到可導入的設備數據'),
+            backgroundColor: Colors.orange,
+            duration: Duration(seconds: 3),
           ),
         );
-      } else {
-        setState(() => _isLoading = false);
+        return;
       }
+      // Hive 寫入已經 await 完成，先至顯示成功
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ExcelService.lastImportSummary?.message ?? '成功導入 $count 個設備'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
     } catch (e) {
-      setState(() => _isLoading = false);
-      if (!context.mounted) return;
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('導入失敗: $e'),
           duration: const Duration(seconds: 2),
         ),
       );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
+
 
   Future<void> _importTemplate() async {
     setState(() => _isLoading = true);
     try {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['xlsx', 'xls'],
+        allowedExtensions: ['xlsx'],
       );
-
-      if (result.isNotEmpty) {
-        final file = File(result.single.path!);
-        final devices = await ExcelService.importDevicesFromExcel(file);
-        
-        if (devices.isNotEmpty) {
-          final box = await Hive.openBox<Device>('devices');
-          for (var device in devices) {
-            await box.put(device.id, device);
-          }
-          await ref.read(deviceListProvider.notifier).refresh();
-          
-          if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('成功導入 ${devices.length} 個設備'),
-              duration: const Duration(seconds: 3),
-            ),
-          );
-        } else {
-          if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('沒有找到可導入的設備數據'),
-              backgroundColor: Colors.red,
-              duration: Duration(seconds: 3),
-            ),
-          );
-        }
+      if (!mounted) return;
+      if (result.isEmpty) {
+        // 用戶取消選檔：唔顯示成功，亦唔顯示失敗
+        return;
       }
+      final filePath = result.single.path;
+      if (filePath == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('無法獲取文件路徑'),
+            backgroundColor: Colors.red,
+            duration: Duration(seconds: 3),
+          ),
+        );
+        return;
+      }
+      final devices = await ExcelService.importDevicesFromExcel(File(filePath));
+      if (devices.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('沒有找到可導入的設備數據'),
+            backgroundColor: Colors.orange,
+            duration: Duration(seconds: 3),
+          ),
+        );
+        return;
+      }
+      final box = await Hive.openBox<Device>('devices');
+      await box.putAll({for (final device in devices) device.id: device});
+      await ref.read(deviceListProvider.notifier).refresh();
+      if (!mounted) return;
+      // Hive 寫入已經 await 完成，先至顯示成功
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ExcelService.lastImportSummary?.message ?? '成功導入 ${devices.length} 個設備'),
+          duration: const Duration(seconds: 3),
+        ),
+      );
     } catch (e) {
-      if (!context.mounted) return;
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('導入失敗: $e'),
@@ -907,7 +989,7 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
         ),
       );
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -951,6 +1033,38 @@ class _DeviceListScreenState extends ConsumerState<DeviceListScreen> {
 }
 
 // 輔助方法保持在類外部
+Widget _buildDeviceLeading(Device device) {
+  final photoPath = device.photoPath;
+  if (photoPath != null &&
+      photoPath.isNotEmpty &&
+      File(photoPath).existsSync()) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.file(
+            File(photoPath),
+            width: 48,
+            height: 48,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) => Container(
+              width: 48,
+              height: 48,
+              color: Colors.grey.withOpacity(0.1),
+              child: const Icon(Icons.broken_image, color: Colors.grey),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text('照片', style: TextStyle(fontSize: 12, color: Colors.grey)),
+      ],
+    );
+  }
+  // 無相或者相片檔案唔見咗：顯示類型圖示，唔好出爛圖
+  return _buildDeviceIcon(device.type);
+}
+
 Widget _buildDeviceIcon(DeviceType type) {
   IconData icon = Icons.devices_other;
   Color backgroundColor = Colors.grey.withOpacity(0.1);
@@ -1013,19 +1127,19 @@ Widget _buildDeviceIcon(DeviceType type) {
           borderRadius: BorderRadius.circular(12),
         ),
         child: type == DeviceType.octopus
-          ? Transform.rotate(
-              angle: -10 * 3.14159 / 180,
-              child: Icon(
+            ? Transform.rotate(
+                angle: -10 * 3.14159 / 180,
+                child: Icon(
+                  icon,
+                  color: iconColor,
+                  size: 24,
+                ),
+              )
+            : Icon(
                 icon,
                 color: iconColor,
                 size: 24,
               ),
-            )
-          : Icon(
-              icon,
-              color: iconColor,
-              size: 24,
-            ),
       ),
       const SizedBox(height: 4),
       Text(
@@ -1097,4 +1211,4 @@ Widget _buildStatusChip(DeviceStatus status) {
       ),
     ),
   );
-} 
+}

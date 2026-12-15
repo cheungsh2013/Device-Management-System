@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
-import 'barcode_scanner_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../view_models/device_view_model.dart';
+import 'barcode_scanner_screen.dart';
+import 'edit_device_screen.dart';
 
 class ScanScreen extends ConsumerStatefulWidget {
   const ScanScreen({super.key});
@@ -16,6 +18,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   String? _error;
 
   Future<void> _startScan() async {
+    if (_isScanning) return;
     setState(() {
       _isScanning = true;
       _error = null;
@@ -26,32 +29,40 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
         context,
         MaterialPageRoute(builder: (context) => const BarcodeScannerScreen()),
       );
+      if (!mounted) return;
 
-      if (barcodeScanRes != null && barcodeScanRes.isNotEmpty) {
-        setState(() {
-          _scannedSN = barcodeScanRes;
-        });
+      final sn = barcodeScanRes?.trim() ?? '';
+      if (sn.isEmpty) return; // User cancelled the scanner.
 
-        final device = await ref.read(deviceViewModelProvider.notifier)
-            .findDeviceBySN(barcodeScanRes);
+      setState(() => _scannedSN = sn);
 
-        if (device == null) {
-          setState(() {
-            _error = '找不到設備';
-          });
-        } else {
-          if (!mounted) return;
-          Navigator.pushNamed(context, '/device', arguments: device);
-        }
+      final device =
+          await ref.read(deviceViewModelProvider.notifier).findDeviceBySN(sn);
+      if (!mounted) return;
+
+      if (device == null) {
+        setState(() => _error = '找不到序列號為 $sn 的設備');
+        return;
       }
+
+      // There is no '/device' named route; go straight to the existing
+      // device detail/edit screen (same target as tapping a list item).
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => EditDeviceScreen(
+            deviceId: device.id,
+            device: device,
+          ),
+        ),
+      );
     } catch (e) {
-      setState(() {
-        _error = '掃描失敗: $e';
-      });
+      if (!mounted) return;
+      setState(() => _error = '掃描失敗: $e');
     } finally {
-      setState(() {
-        _isScanning = false;
-      });
+      if (mounted) {
+        setState(() => _isScanning = false);
+      }
     }
   }
 
@@ -101,4 +112,4 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       ),
     );
   }
-} 
+}

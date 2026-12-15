@@ -11,7 +11,7 @@ import '../services/report_service.dart';
 
 class ReportScreen extends ConsumerStatefulWidget {
   final List<Device> devices;
-  
+
   const ReportScreen({
     Key? key,
     required this.devices,
@@ -28,11 +28,11 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   late WebViewController _webViewController;
   String _error = '';
   String _htmlContent = '';
-  
+
   @override
   void initState() {
     super.initState();
-    
+
     // 初始化WebView控制器
     _webViewController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -44,12 +44,14 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
           },
           onPageFinished: (String url) {
             print('頁面載入完成: $url');
+            if (!mounted) return;
             setState(() {
               _isLoading = false;
             });
           },
           onWebResourceError: (WebResourceError error) {
             print('WebView錯誤: ${error.description}, 錯誤碼: ${error.errorCode}');
+            if (!mounted) return;
             setState(() {
               _error = '載入錯誤: ${error.description}';
               _isLoading = false;
@@ -57,76 +59,78 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
           },
         ),
       );
-    
+
     if (widget.devices.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _generateReport();
       });
     }
   }
-  
+
   Future<void> _generateReport() async {
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
       _reportPath = null;
       _error = '';
       _htmlContent = '';
     });
-    
+
     try {
       print('開始生成報告，格式: $_selectedFormat');
       final path = await ReportService.exportDevicesReport(
-        devices: widget.devices, 
+        devices: widget.devices,
         format: _selectedFormat,
       );
-      
+
       if (path == null) {
         throw Exception('報告生成失敗，返回路徑為空');
       }
-      
+
       print('報告生成完成，路徑: $path');
+      if (!mounted) return;
       setState(() {
         _reportPath = path;
       });
-      
+
       if (_selectedFormat == ReportFormat.html && _reportPath != null) {
         // 使用直接加載HTML內容而不是URL，避免file://協議問題
         await _loadHtmlFile(_reportPath!);
       } else {
+        if (!mounted) return;
         setState(() {
           _isLoading = false;
         });
       }
     } catch (e) {
       print('生成報告時發生錯誤: $e');
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
         _error = '生成報告失敗: $e';
       });
-      
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('生成報告失敗: $e')),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('生成報告失敗: $e')),
+      );
     }
   }
-  
+
   Future<void> _loadHtmlFile(String filePath) async {
     try {
       final file = File(filePath);
       if (await file.exists()) {
         print('HTML檔案存在，路徑: $filePath');
-        
+
         // 直接讀取HTML內容
         final content = await file.readAsString();
-        
+
         if (content.isNotEmpty) {
           print('HTML內容讀取成功，長度: ${content.length}');
+          if (!mounted) return;
           setState(() {
             _htmlContent = content;
           });
-          
+
           // 直接加載HTML內容而不是URL
           await _webViewController.loadHtmlString(content);
           print('WebView已加載HTML內容');
@@ -135,28 +139,28 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
         }
       } else {
         print('HTML檔案不存在: $filePath');
+        if (!mounted) return;
         setState(() {
           _error = 'HTML檔案不存在: $filePath';
           _isLoading = false;
         });
-        
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('報告檔案不存在')),
         );
       }
     } catch (e) {
       print('載入HTML檔案時發生錯誤: $e');
+      if (!mounted) return;
       setState(() {
         _error = '載入HTML失敗: $e';
         _isLoading = false;
       });
-      
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('載入報告失敗: $e')),
       );
     }
   }
-  
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -202,15 +206,16 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
                             title: const Text('HTML'),
                             value: ReportFormat.html,
                             groupValue: _selectedFormat,
-                            onChanged: _isLoading 
-                              ? null 
-                              : (format) {
-                                  print('選擇HTML格式');
-                                  setState(() {
-                                    _selectedFormat = format!;
-                                  });
-                                  _generateReport();
-                                },
+                            onChanged: _isLoading
+                                ? null
+                                : (format) {
+                                    if (format == null) return;
+                                    print('選擇HTML格式');
+                                    setState(() {
+                                      _selectedFormat = format;
+                                    });
+                                    _generateReport();
+                                  },
                           ),
                         ),
                         Expanded(
@@ -218,15 +223,16 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
                             title: const Text('PDF'),
                             value: ReportFormat.pdf,
                             groupValue: _selectedFormat,
-                            onChanged: _isLoading 
-                              ? null 
-                              : (format) {
-                                  print('選擇PDF格式');
-                                  setState(() {
-                                    _selectedFormat = format!;
-                                  });
-                                  _generateReport();
-                                },
+                            onChanged: _isLoading
+                                ? null
+                                : (format) {
+                                    if (format == null) return;
+                                    print('選擇PDF格式');
+                                    setState(() {
+                                      _selectedFormat = format;
+                                    });
+                                    _generateReport();
+                                  },
                           ),
                         ),
                       ],
@@ -236,10 +242,12 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
                       child: ElevatedButton.icon(
                         icon: const Icon(Icons.refresh),
                         label: const Text('重新生成'),
-                        onPressed: _isLoading ? null : () {
-                          print('點擊重新生成按鈕');
-                          _generateReport();
-                        },
+                        onPressed: _isLoading
+                            ? null
+                            : () {
+                                print('點擊重新生成按鈕');
+                                _generateReport();
+                              },
                       ),
                     ),
                   ],
@@ -247,7 +255,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
               ),
             ),
           ),
-          
+
           // 內容區域 - 使用Expanded包裹顯示區域
           Expanded(
             child: _buildReportContent(),
@@ -256,7 +264,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       ),
     );
   }
-  
+
   // 根據狀態構建報告內容區域
   Widget _buildReportContent() {
     // 加載指示器
@@ -272,7 +280,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
         ),
       );
     }
-    
+
     // 錯誤信息顯示
     if (_error.isNotEmpty) {
       return Center(
@@ -299,12 +307,14 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
         ),
       );
     }
-    
+
     // HTML內容直接顯示 (如果WebView不工作)
-    if (_selectedFormat == ReportFormat.html && _htmlContent.isNotEmpty && _reportPath != null) {
+    if (_selectedFormat == ReportFormat.html &&
+        _htmlContent.isNotEmpty &&
+        _reportPath != null) {
       return WebViewWidget(controller: _webViewController);
     }
-    
+
     // PDF預覽
     if (_selectedFormat == ReportFormat.pdf && _reportPath != null) {
       return PDFView(
@@ -317,17 +327,17 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
         defaultPage: 0,
       );
     }
-    
+
     // 空白預覽
     return const Center(
       child: Text('尚未生成報告或報告生成中'),
     );
   }
-  
+
   // 分享報告
   void _shareReport() async {
-    if (_reportPath == null) return;
-    
+    if (_reportPath == null || !mounted) return;
+
     try {
       print('準備分享報告: $_reportPath');
       await ReportService.exportDevicesReport(
@@ -345,4 +355,4 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       }
     }
   }
-} 
+}

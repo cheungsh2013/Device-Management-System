@@ -62,7 +62,7 @@ class _NotesScreenState extends State<NotesScreen> {
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
     try {
       await NoteService.deleteNote(id);
@@ -82,8 +82,9 @@ class _NotesScreenState extends State<NotesScreen> {
   }
 
   Future<void> _editNote(Note note) async {
-    final TextEditingController controller = TextEditingController(text: note.content);
-    
+    final TextEditingController controller =
+        TextEditingController(text: note.content);
+
     final result = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -109,7 +110,15 @@ class _NotesScreenState extends State<NotesScreen> {
       ),
     );
 
-    if (result != null && result.isNotEmpty) {
+    controller.dispose();
+    if (!mounted) return;
+    if (result != null && result.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('筆記內容不能為空')),
+      );
+      return;
+    }
+    if (result != null) {
       try {
         final updatedNote = Note(
           id: note.id,
@@ -263,7 +272,8 @@ class _NotesScreenState extends State<NotesScreen> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              DateFormat('yyyy/MM/dd HH:mm').format(note.createdAt),
+                              DateFormat('yyyy/MM/dd HH:mm')
+                                  .format(note.createdAt),
                               style: TextStyle(
                                 fontSize: 14,
                                 color: Colors.grey[600],
@@ -272,7 +282,8 @@ class _NotesScreenState extends State<NotesScreen> {
                           ],
                         ),
                       ),
-                      ButtonBar(
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           TextButton.icon(
                             onPressed: () => _editNote(note),
@@ -299,4 +310,4 @@ class _NotesScreenState extends State<NotesScreen> {
             ),
     );
   }
-} 
+}

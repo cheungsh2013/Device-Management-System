@@ -22,23 +22,10 @@ const coreFieldIds = {
   'deviceType',
   'deviceStatus',
   'photo',
+  'createdAt',
+  'lastUpdated',
 };
 
-const _coreColumns = [
-  ExportColumn('name', '設備名稱'),
-  ExportColumn('model', '設備型號'),
-  ExportColumn('serialNumber', '序列號'),
-  ExportColumn('deviceType', '設備類型'),
-  ExportColumn('deviceStatus', '狀態'),
-  ExportColumn('buildingName', '大廈'),
-  ExportColumn('floor', '樓層'),
-  ExportColumn('room', '房間'),
-];
-
-const _timestampColumns = [
-  ExportColumn('createdAt', '建立時間'),
-  ExportColumn('lastUpdated', '最後更新'),
-];
 
 final _dateFormat = DateFormat('yyyy-MM-dd HH:mm:ss');
 
@@ -54,47 +41,20 @@ Future<FormConfiguration?> loadFormConfigurationForExport() async {
   }
 }
 
-/// 砌匯出欄位清單：core + 位置 + 全部自訂欄位 + 時間。
-/// 自訂欄位來源（按次序、去重）：表單配置入面嘅非 core 欄位、
-/// 設備 dynamicFields 入面有嘅 key、設備 customFields 嘅 label。
+/// 砌匯出欄位清單：完全跟表單設置（可見欄位、按配置次序），
+/// 唔加任何寫死欄位——冇位置（大廈/樓層/房間），
+/// 冇建立/更新時間，除非用戶自己喺表單設置加咗嗰啲欄。
+/// 攞唔到配置時用預設表單配置。
 List<ExportColumn> buildExportColumns(
   List<Device> devices, {
   FormConfiguration? config,
 }) {
-  final columns = [..._coreColumns];
-  final seenKeys = columns.map((c) => c.key).toSet();
-  final seenHeaders = columns.map((c) => c.header).toSet();
-
-  void addCustom(String key, String header) {
-    if (key.isEmpty || seenKeys.contains(key)) return;
-    // 欄名同 core 撞名時加後綴，匯入先分得返。
-    var h = header.isEmpty ? key : header;
-    if (seenHeaders.contains(h)) h = '$h (自訂)';
-    seenKeys.add(key);
-    seenHeaders.add(h);
-    columns.add(ExportColumn(key, h));
-  }
-
-  if (config != null) {
-    for (final field in config.getSortedFields()) {
-      if (coreFieldIds.contains(field.id)) continue;
-      if (field.type == FormFieldType.photo) continue;
-      addCustom(field.id, field.name);
-    }
-  }
-  for (final device in devices) {
-    device.dynamicFields?.forEach((key, _) {
-      if (!coreFieldIds.contains(key)) addCustom(key, key);
-    });
-  }
-  for (final device in devices) {
-    for (final field in device.customFields ?? const []) {
-      addCustom(field.label, field.label);
-    }
-  }
-
-  columns.addAll(_timestampColumns);
-  return columns;
+  final effective = config ?? FormConfiguration.createDefault();
+  final seenIds = <String>{};
+  return [
+    for (final field in effective.getVisibleFields())
+      if (seenIds.add(field.id)) ExportColumn(field.id, field.name),
+  ];
 }
 
 String deviceColumnValue(Device device, ExportColumn column) {
@@ -109,12 +69,8 @@ String deviceColumnValue(Device device, ExportColumn column) {
       return deviceTypeLabel(device.type);
     case 'deviceStatus':
       return deviceStatusLabel(device.status);
-    case 'buildingName':
-      return device.buildingName ?? '';
-    case 'floor':
-      return device.floor ?? '';
-    case 'room':
-      return device.room ?? '';
+    case 'photo':
+      return device.photoPath ?? '';
     case 'createdAt':
       return device.createdAt == null
           ? ''
@@ -234,55 +190,48 @@ DeviceStatus parseDeviceStatus(String value) {
 }
 
 /// 將一行匯入資料（header -> 值）轉返做 Device。
-/// 認得嘅 core/位置/時間欄直接入返對應欄位，其餘欄全部入 dynamicFields：
-/// header 對得上表單配置欄名就用返欄位 id，唔對就用 header 本身做 key，
-/// 確保匯出再匯入唔會唔見自訂欄位資料。
+/// 只對應表單設置入面嘅欄位：core 欄入返對應屬性，
+/// 其餘配置欄入 dynamicFields（用欄位 id 做 key）。
+/// 配置以外嘅欄（例如舊檔嘅大廈/樓層/房間/時間）一律忽略。
+/// core 欄同時接受常見別名 header（型號/SN碼/狀態等）。
 Device? deviceFromImportRow(
   Map<String, String> row, {
   FormConfiguration? config,
   required String id,
 }) {
-  String? pick(List<String> headers) {
-    for (final h in headers) {
-      final v = row[h]?.trim();
-      if (v != null && v.isNotEmpty) return v;
-    }
-    return null;
-  }
+  final effective = config ?? FormConfiguration.createDefault();
 
-  final name = pick(['設備名稱', '名稱', 'name', 'Name']);
-  if (name == null) return null;
-
-  const consumedHeaders = {
-    '設備名稱', '名稱', 'name', 'Name',
-    '設備型號', '型號', 'model', 'Model',
-    '序列號', 'SN碼', 'sn', 'SN', 'serial number', 'Serial Number',
-    '設備類型', '類型', 'type', 'Type',
-    '狀態', '設備狀態', 'status', 'Status',
-    '大廈', 'building', 'Building',
-    '樓層', 'floor', 'Floor',
-    '房間', 'room', 'Room',
-    '建立時間', 'createdAt',
-    '最後更新', 'lastUpdated',
+  const aliases = <String, List<String>>{
+    'name': ['設備名稱', '名稱', 'name', 'Name'],
+    'model': ['設備型號', '型號', 'model', 'Model'],
+    'serialNumber': ['序列號', 'SN碼', 'sn', 'SN', 'serial number', 'Serial Number'],
+    'deviceType': ['設備類型', '類型', 'type', 'Type'],
+    'deviceStatus': ['狀態', '設備狀態', 'status', 'Status'],
+    'photo': ['照片', '相片', 'photo', 'Photo'],
+    'createdAt': ['建立時間', 'createdAt'],
+    'lastUpdated': ['最後更新', 'lastUpdated'],
   };
 
-  final nameToId = <String, String>{};
-  if (config != null) {
-    for (final field in config.fields) {
-      if (!coreFieldIds.contains(field.id)) nameToId[field.name] = field.id;
+  // 配置欄位 id -> 匯入值（先用配置欄名，再用 core 別名）
+  final values = <String, String>{};
+  for (final field in effective.fields) {
+    var v = row[field.name]?.trim();
+    if (v == null || v.isEmpty) {
+      for (final alias in aliases[field.id] ?? const <String>[]) {
+        v = row[alias]?.trim();
+        if (v != null && v.isNotEmpty) break;
+      }
     }
+    if (v != null && v.isNotEmpty) values[field.id] = v;
   }
 
-  final dynamicFields = <String, String>{};
-  row.forEach((header, value) {
-    final h = header.trim();
-    if (h.isEmpty || consumedHeaders.contains(h)) return;
-    final v = value.trim();
-    if (v.isEmpty) return;
-    var key = nameToId[h] ?? h;
-    if (key.endsWith(' (自訂)')) key = key.substring(0, key.length - 5);
-    dynamicFields[nameToId[key] ?? key] = v;
-  });
+  final name = values['name'];
+  if (name == null) return null;
+
+  final dynamicFields = <String, String>{
+    for (final e in values.entries)
+      if (!coreFieldIds.contains(e.key)) e.key: e.value,
+  };
 
   DateTime? parseDate(String? v) =>
       v == null ? null : DateTime.tryParse(v.replaceAll('/', '-'));
@@ -291,17 +240,13 @@ Device? deviceFromImportRow(
   return Device(
     id: id,
     name: name,
-    deviceModel: pick(['設備型號', '型號', 'model', 'Model']) ?? '未知型號',
-    serialNumber:
-        pick(['序列號', 'SN碼', 'sn', 'SN', 'serial number', 'Serial Number']) ??
-            '',
-    type: parseDeviceType(pick(['設備類型', '類型', 'type', 'Type']) ?? ''),
-    status: parseDeviceStatus(pick(['狀態', '設備狀態', 'status', 'Status']) ?? ''),
-    buildingName: pick(['大廈', 'building', 'Building']),
-    floor: pick(['樓層', 'floor', 'Floor']),
-    room: pick(['房間', 'room', 'Room']),
+    deviceModel: values['model'] ?? '未知型號',
+    serialNumber: values['serialNumber'] ?? '',
+    type: parseDeviceType(values['deviceType'] ?? ''),
+    status: parseDeviceStatus(values['deviceStatus'] ?? ''),
+    photoPath: values['photo'],
     dynamicFields: dynamicFields.isEmpty ? null : dynamicFields,
-    createdAt: parseDate(pick(['建立時間', 'createdAt'])) ?? now,
-    lastUpdated: parseDate(pick(['最後更新', 'lastUpdated'])) ?? now,
+    createdAt: parseDate(values['createdAt']) ?? now,
+    lastUpdated: parseDate(values['lastUpdated']) ?? now,
   );
 }

@@ -16,19 +16,71 @@ class OCRScreen extends StatefulWidget {
   State<OCRScreen> createState() => _OCRScreenState();
 }
 
-class _OCRScreenState extends State<OCRScreen> {
+class _OCRScreenState extends State<OCRScreen> with WidgetsBindingObserver {
   File? _image;
   String _recognizedText = '';
   bool _isProcessing = false;
   final TextEditingController _textController = TextEditingController();
   final _textRecognizer = TextRecognizer(script: TextRecognitionScript.chinese);
-  bool _showTips = false;
+
+  /// 未有權限而暫停嘅動作：用戶去設定授權後返嚟會自動繼續。
+  ImageSource? _pendingSource;
+
+  /// 防止 resume 重試同用戶連撳同時開兩個 picker。
+  bool _isPicking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _textRecognizer.close();
     _textController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final pending = _pendingSource;
+    if (pending == null || _isPicking) return;
+    _pendingSource = null;
+    // 由設定返嚟：重新檢查權限，有就自動繼續之前想做嘅動作。
+    _resumePending(pending);
+  }
+
+  Future<void> _resumePending(ImageSource source) async {
+    final granted = source == ImageSource.camera
+        ? await PermissionService.hasCameraPermission()
+        : await PermissionService.hasPhotosPermission();
+    if (!mounted) return;
+    if (granted) {
+      await _getImage(source);
+    } else {
+      _showPermissionSnack(source);
+    }
+  }
+
+  void _showPermissionSnack(ImageSource source) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+            source == ImageSource.camera ? '需要相機權限才能拍照' : '需要照片權限才能從相簿選擇圖片'),
+        action: SnackBarAction(
+          label: '去設定',
+          onPressed: () {
+            // 記低想做嘅動作，授權後返嚟自動繼續。
+            _pendingSource = source;
+            PermissionService.openSettings();
+          },
+        ),
+      ),
+    );
   }
 
   void _showTipsDialog() {
@@ -85,7 +137,7 @@ class _OCRScreenState extends State<OCRScreen> {
       }
 
       await NoteService.saveNote(_textController.text, imagePath);
-      
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -93,7 +145,7 @@ class _OCRScreenState extends State<OCRScreen> {
             duration: Duration(seconds: 2),
           ),
         );
-        
+
         // 導航到筆記列表頁面
         Navigator.push(
           context,
@@ -110,22 +162,26 @@ class _OCRScreenState extends State<OCRScreen> {
   }
 
   Future<void> _getImage(ImageSource source) async {
+    if (_isPicking) return;
+    _isPicking = true;
     try {
-      final hasPermission = await PermissionService.requestAllPermissions(context);
+      // 拍照只需要相機權限，相簿只需要照片權限，唔好兩個都要齊。
+      // 永久拒絕時 PermissionService 會等用戶去設定授權返嚟先回覆，
+      // 所以呢度授權成功就會即刻繼續開相機/相簿。
+      final hasPermission = source == ImageSource.camera
+          ? await PermissionService.requestCameraPermission(context)
+          : await PermissionService.requestPhotosPermission(context);
       if (!hasPermission) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('需要相機和照片權限才能使用此功能')),
-          );
-        }
+        _showPermissionSnack(source);
         return;
       }
+      if (!mounted) return;
 
       final pickedFile = await ImagePicker().pickImage(
         source: source,
         imageQuality: 100,
       );
-      
+
       if (pickedFile != null) {
         setState(() {
           _image = File(pickedFile.path);
@@ -133,7 +189,7 @@ class _OCRScreenState extends State<OCRScreen> {
           _textController.clear();
           _isProcessing = true;
         });
-        
+
         try {
           await _processImage();
         } catch (e) {
@@ -151,6 +207,7 @@ class _OCRScreenState extends State<OCRScreen> {
         );
       }
     } finally {
+      _isPicking = false;
       if (mounted) {
         setState(() {
           _isProcessing = false;
@@ -165,7 +222,7 @@ class _OCRScreenState extends State<OCRScreen> {
     try {
       final inputImage = InputImage.fromFile(_image!);
       final recognizedText = await _textRecognizer.processImage(inputImage);
-      
+
       if (mounted) {
         setState(() {
           _recognizedText = recognizedText.text;
@@ -282,6 +339,17 @@ class _OCRScreenState extends State<OCRScreen> {
                                 child: Image.file(
                                   _image!,
                                   fit: BoxFit.contain,
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      const SizedBox(
+                                    height: 120,
+                                    child: Center(
+                                      child: Icon(
+                                        Icons.broken_image_outlined,
+                                        size: 48,
+                                        color: Colors.grey,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -317,7 +385,8 @@ class _OCRScreenState extends State<OCRScreen> {
                             ),
                           ),
                         ),
-                      if (!_isProcessing && (_image != null || _textController.text.isNotEmpty))
+                      if (!_isProcessing &&
+                          (_image != null || _textController.text.isNotEmpty))
                         Container(
                           padding: const EdgeInsets.all(16.0),
                           decoration: BoxDecoration(
@@ -391,4 +460,4 @@ class _OCRScreenState extends State<OCRScreen> {
       ),
     );
   }
-} 
+}

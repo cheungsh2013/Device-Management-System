@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import '../models/device.dart';
@@ -8,7 +10,7 @@ class DeviceCard extends StatelessWidget {
   final Device device;
   final VoidCallback onTap;
 
-  const DeviceCard({Key? key, required this.device, required this.onTap}) : super(key: key);
+  const DeviceCard({super.key, required this.device, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -37,25 +39,11 @@ class DeviceCard extends StatelessWidget {
                       width: 48,
                       height: 48,
                       decoration: BoxDecoration(
-                        color: _getTypeColor(device.type).withOpacity(0.1),
+                        color:
+                            _getTypeColor(device.type).withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Center(
-                        child: device.type == DeviceType.octopus
-                          ? Transform.rotate(
-                              angle: -10 * 3.14159 / 180, // 負10度，轉換為弧度
-                              child: Icon(
-                                _getTypeIcon(device.type),
-                                color: _getTypeColor(device.type),
-                                size: 26,
-                              ),
-                            )
-                          : Icon(
-                              _getTypeIcon(device.type),
-                              color: _getTypeColor(device.type),
-                              size: 26,
-                            ),
-                      ),
+                      child: _buildPhotoOrIcon(),
                     ),
                     const SizedBox(height: 4),
                     // 設備類型標籤
@@ -74,7 +62,7 @@ class DeviceCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 14),
-              
+
               // 中間內容
               Expanded(
                 child: Column(
@@ -91,7 +79,7 @@ class DeviceCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 8),
-                    
+
                     // 序列號
                     Row(
                       children: [
@@ -113,7 +101,7 @@ class DeviceCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    
+
                     // 型號
                     Row(
                       children: [
@@ -137,7 +125,7 @@ class DeviceCard extends StatelessWidget {
                   ],
                 ),
               ),
-              
+
               // 右側狀態標籤
               Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -159,6 +147,44 @@ class DeviceCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  /// 有相片而且檔案仲喺度就顯示相片縮圖；冇相、檔案唔見咗或者讀唔到
+  /// （例如匯入嘅相片路徑係另一部機嘅）就顯示類型圖標，唔好出紅色錯誤畫面。
+  Widget _buildPhotoOrIcon() {
+    final photoPath = device.photoPath?.trim();
+    if (photoPath != null && photoPath.isNotEmpty) {
+      final file = File(photoPath);
+      if (file.existsSync()) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.file(
+            file,
+            width: 48,
+            height: 48,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) => _buildTypeIcon(),
+          ),
+        );
+      }
+    }
+    return _buildTypeIcon();
+  }
+
+  Widget _buildTypeIcon() {
+    final icon = Icon(
+      _getTypeIcon(device.type),
+      color: _getTypeColor(device.type),
+      size: 26,
+    );
+    return Center(
+      child: device.type == DeviceType.octopus
+          ? Transform.rotate(
+              angle: -10 * 3.14159 / 180, // 負10度，轉換為弧度
+              child: icon,
+            )
+          : icon,
     );
   }
 
@@ -223,7 +249,7 @@ class DeviceCard extends StatelessWidget {
     Color bgColor;
     Color textColor;
     String label;
-    
+
     switch (status) {
       case DeviceStatus.active:
         bgColor = const Color(0xFFE1F5EC);
@@ -261,7 +287,7 @@ class DeviceCard extends StatelessWidget {
         label = '未使用';
         break;
     }
-    
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
@@ -279,42 +305,4 @@ class DeviceCard extends StatelessWidget {
       ),
     );
   }
-
-  Color _getStatusColor(DeviceStatus status) {
-    switch (status) {
-      case DeviceStatus.active:
-        return Colors.green;
-      case DeviceStatus.keepByBu:
-        return Colors.purple;
-      case DeviceStatus.collectByIt:
-        return Colors.brown;
-      case DeviceStatus.writeOff:
-        return Colors.red;
-      case DeviceStatus.returnToWarehouse:
-        return Colors.blue;
-      case DeviceStatus.maintenance:
-        return Colors.orange;
-      case DeviceStatus.inactive:
-        return Colors.red;
-    }
-  }
-
-  String _getStatusLabel(DeviceStatus status) {
-    switch (status) {
-      case DeviceStatus.active:
-        return '使用中';
-      case DeviceStatus.keepByBu:
-        return 'Keep By BU';
-      case DeviceStatus.collectByIt:
-        return 'Collect By IT';
-      case DeviceStatus.writeOff:
-        return 'Write-Off';
-      case DeviceStatus.returnToWarehouse:
-        return 'Return to warehouse';
-      case DeviceStatus.maintenance:
-        return '維修中';
-      case DeviceStatus.inactive:
-        return '未使用';
-    }
-  }
-} 
+}

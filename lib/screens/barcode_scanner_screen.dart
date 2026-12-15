@@ -11,6 +11,27 @@ class BarcodeScannerScreen extends StatefulWidget {
 }
 
 class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with WidgetsBindingObserver {
+  /// 即時掃描同圖片掃描共用格式：常見一維碼（Code 128/39/93、EAN、UPC、
+  /// Codabar、ITF、DataBar）+ 二維碼（QR、Data Matrix、PDF417、Aztec）。
+  static const _supportedFormats = <BarcodeFormat>[
+    BarcodeFormat.code128,
+    BarcodeFormat.code39,
+    BarcodeFormat.code93,
+    BarcodeFormat.codabar,
+    BarcodeFormat.ean13,
+    BarcodeFormat.ean8,
+    BarcodeFormat.upcA,
+    BarcodeFormat.upcE,
+    BarcodeFormat.itf14,
+    BarcodeFormat.dataBar,
+    BarcodeFormat.dataBarExpanded,
+    BarcodeFormat.qrCode,
+    BarcodeFormat.microQrCode,
+    BarcodeFormat.dataMatrix,
+    BarcodeFormat.pdf417,
+    BarcodeFormat.aztec,
+  ];
+
   MobileScannerController? controller;
   String? _scannedCode;
   bool _isScanning = true;
@@ -52,7 +73,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
         detectionSpeed: DetectionSpeed.normal,
         facing: CameraFacing.back,
         torchEnabled: false,
-        formats: [BarcodeFormat.all],
+        formats: _supportedFormats,
       );
 
       if (mounted) {
@@ -74,120 +95,76 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> with Widget
         source: ImageSource.gallery,
         imageQuality: 100, // 使用最高品質
       );
-      
-      if (pickedFile == null) return;
+
+      if (pickedFile == null || !mounted) return;
 
       setState(() {
         _selectedImagePath = pickedFile.path;
+        _scannedCode = null;
         _isScanning = false;
       });
 
-      // 創建新的掃描器控制器用於圖片掃描
-      final imageScannerController = MobileScannerController(
-        detectionSpeed: DetectionSpeed.noDuplicates,
-        formats: [
-          BarcodeFormat.qrCode,
-          BarcodeFormat.code128,
-          BarcodeFormat.code39,
-          BarcodeFormat.ean8,
-          BarcodeFormat.ean13,
-          BarcodeFormat.upcA,
-          BarcodeFormat.upcE,
-        ],
-        returnImage: true,
-      );
-      
+      // mobile_scanner 7：analyzeImage 直接回傳 BarcodeCapture，
+      // 結果喺回傳值入面，唔會經 barcodes stream 嚟。
+      final analyzer = controller ?? MobileScannerController();
+      final BarcodeCapture? capture;
       try {
-        // 開始分析圖片
-        final result = await imageScannerController.analyzeImage(pickedFile.path);
-        
-        if (!mounted) return;
-        
-        if (result == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('無法分析圖片')),
-          );
-          return;
-        }
-
-        // 監聽條碼檢測結果
-        bool hasProcessedResult = false;
-        final subscription = imageScannerController.barcodes.listen(
-          (capture) {
-            if (!mounted || hasProcessedResult) return;
-            
-            final barcodes = capture.barcodes;
-            if (barcodes.isEmpty) return;
-
-            hasProcessedResult = true;
-            
-            if (barcodes.length > 1) {
-              // 如果檢測到多個條碼，讓用戶選擇
-              showDialog<void>(
-                context: context,
-                barrierDismissible: false,
-                builder: (context) => AlertDialog(
-                  title: const Text('選擇條碼'),
-                  content: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: barcodes.map((barcode) => 
-                        ListTile(
-                          title: Text(barcode.rawValue ?? '未知條碼'),
-                          subtitle: Text('類型: ${barcode.format.name}'),
-                          onTap: () {
-                            setState(() {
-                              _scannedCode = barcode.rawValue;
-                            });
-                            Navigator.pop(context);
-                          },
-                        ),
-                      ).toList(),
-                    ),
-                  ),
-                ),
-              );
-            } else {
-              // 如果只有一個條碼，直接顯示
-              final barcode = barcodes.first;
-              if (barcode.rawValue != null) {
-                setState(() {
-                  _scannedCode = barcode.rawValue;
-                });
-                print('檢測到條碼: ${barcode.rawValue} (${barcode.format.name})');
-              }
-            }
-          },
-          onError: (error) {
-            if (!mounted) return;
-            print('掃描錯誤: $error');
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('條碼掃描錯誤: $error')),
-            );
-          },
-          cancelOnError: true,
+        capture = await analyzer.analyzeImage(
+          pickedFile.path,
+          formats: _supportedFormats,
         );
-
-        // 等待一段時間，如果沒有檢測到條碼就顯示提示
-        await Future.delayed(const Duration(seconds: 5));
-        
-        if (mounted && !hasProcessedResult) {
-          print('未檢測到條碼');
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('未在圖片中檢測到條碼')),
-          );
-        }
-
-        // 取消訂閱
-        await subscription.cancel();
-
       } finally {
-        // 確保釋放掃描器控制器資源
-        imageScannerController.dispose();
+        if (!identical(analyzer, controller)) analyzer.dispose();
+      }
+
+      if (!mounted) return;
+
+      final barcodes = (capture?.barcodes ?? const <Barcode>[])
+          .where((b) => b.rawValue != null && b.rawValue!.isNotEmpty)
+          .toList();
+
+      if (barcodes.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('未在圖片中檢測到條碼')),
+        );
+        return;
+      }
+
+      if (barcodes.length > 1) {
+        // 檢測到多個條碼，讓用戶選擇
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            title: const Text('選擇條碼'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: barcodes
+                    .map(
+                      (barcode) => ListTile(
+                        title: Text(barcode.rawValue ?? '未知條碼'),
+                        subtitle: Text('類型: ${barcode.format.name}'),
+                        onTap: () {
+                          setState(() {
+                            _scannedCode = barcode.rawValue;
+                          });
+                          Navigator.pop(context);
+                        },
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+          ),
+        );
+      } else {
+        setState(() {
+          _scannedCode = barcodes.first.rawValue;
+        });
       }
     } catch (e) {
       if (!mounted) return;
-      print('掃描錯誤: $e');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('掃描圖片時發生錯誤: $e')),
       );

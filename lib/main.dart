@@ -4,12 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'screens/welcome_screen.dart';
+import 'screens/notes_screen.dart';
+import 'screens/scan_screen.dart';
 import 'adapters/hive_adapters.dart';
 import 'package:device_management_new/models/form_field_config.dart';
 import 'package:device_management_new/screens/form_config_screen.dart';
 import 'package:device_management_new/screens/ocr_screen.dart';
 import 'package:device_management_new/services/pdf_service.dart';
-import 'package:device_management_new/services/permission_service.dart';
 import 'package:device_management_new/services/permission_handler_widget.dart';
 import 'firebase_options.dart';
 import 'package:flutter/foundation.dart';
@@ -17,14 +18,14 @@ import 'dart:io';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   print('開始應用程序初始化...');
-  
+
   // 準備應用圖標
   if (kDebugMode && !Platform.isAndroid && !Platform.isIOS) {
     try {
       // 嘗試直接複製圖標
-      final success = await copyIconFromAssets(); 
+      final success = await copyIconFromAssets();
       if (success) {
         print('應用圖標準備完成');
       } else {
@@ -34,16 +35,16 @@ void main() async {
       print('處理應用圖標時發生錯誤: $e');
     }
   }
-  
+
   try {
     print('開始初始化 Hive...');
     // 只初始化一次 Hive
     await Hive.initFlutter();
-    
+
     // 註冊 Hive 適配器
     print('註冊 Hive 適配器...');
     await registerAdapters();
-    
+
     // 初始化默認表單配置
     print('初始化默認表單配置...');
     final formConfigBox = await Hive.openBox<FormConfiguration>('formConfig');
@@ -104,7 +105,7 @@ void main() async {
       await formConfigBox.put('default', defaultConfig);
       print('默認表單配置已創建');
     }
-    
+
     // 初始化 Firebase
     try {
       print('初始化 Firebase...');
@@ -116,7 +117,7 @@ void main() async {
       print('Firebase 初始化錯誤: $e');
       print('錯誤堆棧: $stackTrace');
     }
-    
+
     // 預加載PDF中文字體資源
     try {
       print('預加載PDF中文字體資源...');
@@ -125,7 +126,7 @@ void main() async {
     } catch (e) {
       print('PDF中文字體資源預加載失敗: $e');
     }
-    
+
     print('應用程序初始化完成，啟動應用...');
   } catch (e, stackTrace) {
     print('應用程序初始化過程中發生錯誤: $e');
@@ -206,13 +207,17 @@ class MyApp extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             borderSide: const BorderSide(color: Color(0xFF007AFF), width: 1),
           ),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         ),
       ),
       home: const PermissionHandler(child: WelcomeScreen()),
       routes: {
         '/form-config': (context) => const FormConfigScreen(),
         '/ocr': (context) => const OCRScreen(),
+        '/scan': (context) => const ScanScreen(),
+        '/notes': (context) => const NotesScreen(),
+        // No '/device' route: scan lookup pushes EditDeviceScreen directly.
       },
     );
   }
@@ -246,7 +251,8 @@ class SimpleTestScreen extends StatelessWidget {
             const SizedBox(height: 40),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
               ),
               onPressed: () {
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -260,4 +266,4 @@ class SimpleTestScreen extends StatelessWidget {
       ),
     );
   }
-} 
+}

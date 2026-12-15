@@ -18,18 +18,17 @@ import '../providers/form_config_provider.dart';
 import '../models/custom_field.dart';
 import '../models/device_type.dart';
 import '../models/device_status.dart';
-import '../providers/device_list_provider.dart';
 
 class EditDeviceScreen extends ConsumerStatefulWidget {
   final String deviceId;
   final Device device;
-  
+
   const EditDeviceScreen({
-    super.key, 
+    super.key,
     required this.deviceId,
     required this.device,
   });
-  
+
   @override
   ConsumerState<EditDeviceScreen> createState() => _EditDeviceScreenState();
 }
@@ -39,35 +38,32 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
   final _nameController = TextEditingController();
   final _modelController = TextEditingController();
   final _serialNumberController = TextEditingController();
-  final _buildingController = TextEditingController();
-  final _floorController = TextEditingController();
-  final _roomController = TextEditingController();
-  
+
   DeviceType _selectedType = DeviceType.other;
   DeviceStatus _selectedStatus = DeviceStatus.active;
   bool _isLoading = false;
-  bool _isInitializing = true;  // 添加初始化標誌
+  bool _isInitializing = true; // 添加初始化標誌
   File? _photoFile;
   String? _photoPath;
-  
+
   // 表單配置
   List<FormFieldConfig>? _formFields;
   bool _isLoadingFormConfig = false;
-  
+
   // 添加用於存儲下拉選單值的Map
   final Map<String, String?> _dropdownValues = {};
-  
+
   // 添加掃描器字段
   final Map<String, TextEditingController> _dynamicControllers = {};
-  
+
   final List<DeviceStatus> _statusOptions = [
-    DeviceStatus.active,        // 使用中
-    DeviceStatus.keepByBu,      // Keep By BU
-    DeviceStatus.collectByIt,   // Collect By IT
-    DeviceStatus.writeOff,      // Write-Off
+    DeviceStatus.active, // 使用中
+    DeviceStatus.keepByBu, // Keep By BU
+    DeviceStatus.collectByIt, // Collect By IT
+    DeviceStatus.writeOff, // Write-Off
     DeviceStatus.returnToWarehouse, // Return to warehouse
-    DeviceStatus.maintenance,   // 維修中
-    DeviceStatus.inactive,      // 未使用
+    DeviceStatus.maintenance, // 維修中
+    DeviceStatus.inactive, // 未使用
   ];
 
   String _getStatusLabel(DeviceStatus status) {
@@ -88,7 +84,7 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
         return '未使用';
     }
   }
-  
+
   @override
   void initState() {
     super.initState();
@@ -97,44 +93,46 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
   }
 
   Future<void> _loadDeviceData() async {
-    setState(() { _isLoading = true; });
+    if (!mounted) return;
+    setState(() {
+      _isLoading = true;
+    });
     try {
       final box = await Hive.openBox<Device>('devices');
       final device = box.get(widget.deviceId);
-      
-        if (device != null) {
+      if (!mounted) return;
+
+      if (device != null) {
         setState(() {
           _nameController.text = device.name;
           _modelController.text = device.deviceModel;
           _serialNumberController.text = device.serialNumber;
           _selectedType = device.type;
           _selectedStatus = device.status;
-          _buildingController.text = device.buildingName ?? '';
-          _floorController.text = device.floor ?? '';
-          _roomController.text = device.room ?? '';
-          
-          if (device.photoPath != null) {
+
+          if (device.photoPath != null && device.photoPath!.isNotEmpty) {
             _photoFile = File(device.photoPath!);
             _photoPath = device.photoPath;
           }
-          
+
           // 初始化動態字段控制器
           if (device.dynamicFields != null) {
             for (var entry in device.dynamicFields!.entries) {
-              _dynamicControllers[entry.key] = TextEditingController(text: entry.value);
+              _dynamicControllers[entry.key] =
+                  TextEditingController(text: entry.value);
               // 下拉欄位要載入返之前揀嘅值
               _dropdownValues[entry.key] = entry.value;
             }
           }
-          
-            _isInitializing = false;
-          });
-        } else {
+
+          _isInitializing = false;
+        });
+      } else {
         if (kDebugMode) {
           print('未找到設備: ${widget.deviceId}');
         }
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('未找到設備')),
           );
           Navigator.pop(context);
@@ -144,15 +142,17 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
       if (kDebugMode) {
         print('加載設備數據時出錯: $e');
       }
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('加載設備數據失敗: $e')),
         );
         Navigator.pop(context);
       }
     } finally {
       if (mounted) {
-        setState(() { _isLoading = false; });
+        setState(() {
+          _isLoading = false;
+        });
       }
     }
   }
@@ -162,7 +162,7 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
   Map<String, String> _collectDynamicFields() {
     final result = <String, String>{
       ...?widget.device.dynamicFields,
-      for (final e in _dynamicControllers.entries) e.key: e.value.text,
+      for (final e in _dynamicControllers.entries) e.key: e.value.text.trim(),
     };
     _dropdownValues.forEach((key, value) {
       if (value != null && value.isNotEmpty) result[key] = value;
@@ -170,28 +170,28 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
     return result;
   }
 
-  String? _nullIfEmpty(String v) => v.trim().isEmpty ? null : v.trim();
-
-  List<Widget> _buildLocationFields() {
-    Widget field(TextEditingController c, String label) => _buildFormField(
-          label,
-          TextFormField(
-            controller: c,
-            decoration: InputDecoration(
-              labelText: label,
-              border: const OutlineInputBorder(),
-            ),
-          ),
-        );
-    return [
-      field(_buildingController, '大廈'),
-      field(_floorController, '樓層'),
-      field(_roomController, '房間'),
-    ];
+  // 表單設定標咗照片必填就唔可以繞過：無相或者相片檔案唔見咗都唔俾提交
+  bool get _photoRequiredButMissing {
+    final fields = _formFields;
+    if (fields == null) return false;
+    final required = fields.any((f) =>
+        f.isRequired && (f.type == FormFieldType.photo || f.id == 'photo'));
+    if (!required) return false;
+    final path = _photoPath;
+    return path == null || path.isEmpty || !File(path).existsSync();
   }
 
   Future<void> _submitForm() async {
     if (_formKey.currentState?.validate() ?? false) {
+      if (_photoRequiredButMissing) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('請先拍攝照片'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
       setState(() {
         _isLoading = true;
       });
@@ -200,42 +200,43 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
         // 創建設備對象
         final updatedDevice = Device(
           id: widget.deviceId,
-          name: _nameController.text,
-          deviceModel: _modelController.text,
-          serialNumber: _serialNumberController.text,
+          name: _nameController.text.trim(),
+          deviceModel: _modelController.text.trim(),
+          serialNumber: _serialNumberController.text.trim(),
           type: _selectedType,
           status: _selectedStatus,
-          buildingName: _nullIfEmpty(_buildingController.text),
-          floor: _nullIfEmpty(_floorController.text),
-          room: _nullIfEmpty(_roomController.text),
+          // 位置欄位已移除：保留舊資料唔顯示、唔匯出
+          buildingName: widget.device.buildingName,
+          floor: widget.device.floor,
+          room: widget.device.room,
           customFields: widget.device.customFields,
           photoPath: _photoPath,
           dynamicFields: _collectDynamicFields(),
           createdAt: widget.device.createdAt,
           lastUpdated: DateTime.now(),
         );
-        
+
         // 更新設備到 Hive
         final box = await Hive.openBox<Device>('devices');
         await box.put(updatedDevice.id, updatedDevice);
-      
-      if (!mounted) return;
-          
-          setState(() {
-            _isLoading = false;
+
+        if (!mounted) return;
+
+        setState(() {
+          _isLoading = false;
         });
-        
+
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('設備已更新')),
         );
         Navigator.pop(context, true);
-    } catch (e) {
+      } catch (e) {
         if (!mounted) return;
-        
+
         setState(() {
           _isLoading = false;
         });
-        
+
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('更新失敗: $e')),
         );
@@ -248,19 +249,16 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
     _nameController.dispose();
     _modelController.dispose();
     _serialNumberController.dispose();
-    _buildingController.dispose();
-    _floorController.dispose();
-    _roomController.dispose();
-    
+
     // 釋放動態控制器
     for (var controller in _dynamicControllers.values) {
       controller.dispose();
     }
     _dynamicControllers.clear();
-    
+
     super.dispose();
   }
-  
+
   Future<void> _takePhoto() async {
     final ImagePicker picker = ImagePicker();
     try {
@@ -306,18 +304,18 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
         }
 
         // 生成唯一的文件名
-        final fileName = 'device_${DateTime.now().millisecondsSinceEpoch}${path.extension(photo.path)}';
+        final fileName =
+            'device_${DateTime.now().millisecondsSinceEpoch}${path.extension(photo.path)}';
         final savedImage = File('${deviceImagesDir.path}/$fileName');
 
         // 複製照片到應用程序目錄
         await File(photo.path).copy(savedImage.path);
 
+        if (!mounted) return;
         setState(() {
           _photoFile = savedImage;
           _photoPath = savedImage.path;
         });
-
-        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('照片已保存')),
         );
@@ -336,11 +334,14 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
   @override
   Widget build(BuildContext context) {
     if (kDebugMode) {
-      print('編輯頁面 build 方法: _isInitializing=$_isInitializing, _isLoading=$_isLoading');
-      print('設備數據: 類型: ${_selectedType ?? '未知'}, 狀態: ${_selectedStatus ?? '未知'}');
-      print('表單配置: ${_formFields != null ? '已載入，${_formFields!.length} 個字段' : '未載入'}');
+      print(
+          '編輯頁面 build 方法: _isInitializing=$_isInitializing, _isLoading=$_isLoading');
+      print(
+          '設備數據: 類型: ${_selectedType ?? '未知'}, 狀態: ${_selectedStatus ?? '未知'}');
+      print(
+          '表單配置: ${_formFields != null ? '已載入，${_formFields!.length} 個字段' : '未載入'}');
     }
-    
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('編輯設備'),
@@ -394,65 +395,67 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
 
   List<Widget> _buildFormFields() {
     final List<Widget> fields = [];
-    
+
     if (_formFields == null || _formFields!.isEmpty) {
       return _buildDefaultFormFields();
     }
-    
+
     for (final field in _formFields!) {
       // 跳過不可見的欄位
       if (!field.isVisible) {
         print('跳過不可見欄位: ${field.id} (${field.name})');
         continue;
       }
-      
+
       // 根據字段ID構建相應的控件
       switch (field.id) {
         case 'name':
           fields.add(_buildNameField(field));
           break;
-        
+
         case 'model':
           fields.add(_buildModelField(field));
           break;
-        
+
         case 'serialNumber':
           fields.add(_buildSerialNumberField(field));
           break;
-        
+
         case 'deviceType':
           fields.add(_buildDeviceTypeField(field));
           break;
-        
+
         case 'deviceStatus':
           fields.add(_buildDeviceStatusField(field));
           break;
-        
+
         // 處理動態或自定義字段
         default:
-            fields.add(_buildGenericField(field));
+          fields.add(_buildGenericField(field));
           break;
       }
     }
-    
-    fields.addAll(_buildLocationFields());
+
     fields.add(const SizedBox(height: 32));
     // 添加額外的底部間距，確保不會溢出
     fields.add(const SizedBox(height: 10));
-    
+
     return fields;
   }
-  
+
   // 構建默認表單字段
   List<Widget> _buildDefaultFormFields() {
     return [
       _buildPhotoField(FormFieldConfig(id: 'photo', name: '照片', order: 0)),
-      _buildNameField(FormFieldConfig(id: 'name', name: '設備名稱', order: 1, isRequired: true)),
+      _buildNameField(FormFieldConfig(
+          id: 'name', name: '設備名稱', order: 1, isRequired: true)),
       _buildModelField(FormFieldConfig(id: 'model', name: '型號', order: 2)),
-      _buildSerialNumberField(FormFieldConfig(id: 'serialNumber', name: 'SN碼', order: 3)),
-      _buildDeviceTypeField(FormFieldConfig(id: 'deviceType', name: '設備類型', order: 4)),
-      _buildDeviceStatusField(FormFieldConfig(id: 'deviceStatus', name: '設備狀態', order: 5, isRequired: true)),
-      ..._buildLocationFields(),
+      _buildSerialNumberField(
+          FormFieldConfig(id: 'serialNumber', name: 'SN碼', order: 3)),
+      _buildDeviceTypeField(
+          FormFieldConfig(id: 'deviceType', name: '設備類型', order: 4)),
+      _buildDeviceStatusField(FormFieldConfig(
+          id: 'deviceStatus', name: '設備狀態', order: 5, isRequired: true)),
       const SizedBox(height: 32),
     ];
   }
@@ -467,7 +470,8 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
           border: const OutlineInputBorder(),
         ),
         validator: (value) {
-          if (value == null || value.isEmpty) {
+          // 設備名稱喺新增/編輯都必須填，純空白唔算
+          if (value == null || value.trim().isEmpty) {
             return '請輸入${field.name}';
           }
           return null;
@@ -502,7 +506,7 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
           ),
         ),
         validator: (value) {
-          if (field.isRequired && (value == null || value.isEmpty)) {
+          if (field.isRequired && (value == null || value.trim().isEmpty)) {
             return '請輸入${field.name}';
           }
           return null;
@@ -536,12 +540,8 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
             },
           ),
         ),
-        validator: (value) {
-          if (value == null || value.isEmpty) {
-            return '請輸入${field.name}';
-          }
-          return null;
-        },
+        // SN 喺新增/編輯都係選填（掃到就填，填咗會 trim 後儲存）
+        validator: (value) => null,
       ),
     );
   }
@@ -565,7 +565,7 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
         Color backgroundColor;
         Color iconColor;
         String label;
-        
+
         switch (type) {
           case DeviceType.computer:
             icon = Icons.computer;
@@ -610,7 +610,7 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
             label = '其他';
             break;
         }
-        
+
         return DropdownMenuItem<DeviceType>(
           value: type,
           child: Row(
@@ -623,11 +623,11 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: type == DeviceType.octopus
-                  ? Transform.rotate(
-                      angle: -10 * 3.14159 / 180,
-                      child: Icon(icon, color: iconColor, size: 20),
-                    )
-                  : Icon(icon, color: iconColor, size: 20),
+                    ? Transform.rotate(
+                        angle: -10 * 3.14159 / 180,
+                        child: Icon(icon, color: iconColor, size: 20),
+                      )
+                    : Icon(icon, color: iconColor, size: 20),
               ),
               const SizedBox(width: 12),
               Text(
@@ -652,89 +652,90 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
     return _buildFormField(
       field.name,
       DropdownButtonFormField<DeviceStatus>(
-            value: _selectedStatus,
-            decoration: const InputDecoration(
-              labelText: '設備狀態',
-              border: OutlineInputBorder(),
+        value: _selectedStatus,
+        decoration: const InputDecoration(
+          labelText: '設備狀態',
+          border: OutlineInputBorder(),
+        ),
+        items: _statusOptions.map((status) {
+          // 根據狀態設置顏色
+          Color backgroundColor;
+          Color iconColor;
+          IconData iconData;
+
+          switch (status) {
+            case DeviceStatus.active:
+              backgroundColor = Colors.green.withOpacity(0.1);
+              iconColor = Colors.green;
+              iconData = Icons.check_circle;
+              break;
+            case DeviceStatus.keepByBu:
+              backgroundColor = Colors.purple.withOpacity(0.1);
+              iconColor = Colors.purple;
+              iconData = Icons.business;
+              break;
+            case DeviceStatus.collectByIt:
+              backgroundColor = Colors.blue.withOpacity(0.1);
+              iconColor = Colors.blue;
+              iconData = Icons.computer;
+              break;
+            case DeviceStatus.writeOff:
+              backgroundColor = Colors.red.withOpacity(0.1);
+              iconColor = Colors.red;
+              iconData = Icons.delete_forever;
+              break;
+            case DeviceStatus.returnToWarehouse:
+              backgroundColor = Colors.orange.withOpacity(0.1);
+              iconColor = Colors.orange;
+              iconData = Icons.warehouse;
+              break;
+            case DeviceStatus.maintenance:
+              backgroundColor = Colors.amber.withOpacity(0.1);
+              iconColor = Colors.amber;
+              iconData = Icons.build;
+              break;
+            case DeviceStatus.inactive:
+              backgroundColor = Colors.grey.withOpacity(0.1);
+              iconColor = Colors.grey;
+              iconData = Icons.pause_circle;
+              break;
+          }
+
+          return DropdownMenuItem<DeviceStatus>(
+            value: status,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: backgroundColor,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(iconData, color: iconColor, size: 20),
+                  SizedBox(width: 8),
+                  Text(
+                    _getStatusLabel(status),
+                    style: TextStyle(
+                        color: iconColor, fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ),
             ),
-            items: _statusOptions.map((status) {
-              // 根據狀態設置顏色
-              Color backgroundColor;
-              Color iconColor;
-              IconData iconData;
-              
-              switch (status) {
-                case DeviceStatus.active:
-                  backgroundColor = Colors.green.withOpacity(0.1);
-                  iconColor = Colors.green;
-                  iconData = Icons.check_circle;
-                  break;
-                case DeviceStatus.keepByBu:
-                  backgroundColor = Colors.purple.withOpacity(0.1);
-                  iconColor = Colors.purple;
-                  iconData = Icons.business;
-                  break;
-                case DeviceStatus.collectByIt:
-                  backgroundColor = Colors.blue.withOpacity(0.1);
-                  iconColor = Colors.blue;
-                  iconData = Icons.computer;
-                  break;
-                case DeviceStatus.writeOff:
-                  backgroundColor = Colors.red.withOpacity(0.1);
-                  iconColor = Colors.red;
-                  iconData = Icons.delete_forever;
-                  break;
-                case DeviceStatus.returnToWarehouse:
-                  backgroundColor = Colors.orange.withOpacity(0.1);
-                  iconColor = Colors.orange;
-                  iconData = Icons.warehouse;
-                  break;
-                case DeviceStatus.maintenance:
-                  backgroundColor = Colors.amber.withOpacity(0.1);
-                  iconColor = Colors.amber;
-                  iconData = Icons.build;
-                  break;
-                case DeviceStatus.inactive:
-                  backgroundColor = Colors.grey.withOpacity(0.1);
-                  iconColor = Colors.grey;
-                  iconData = Icons.pause_circle;
-                  break;
-              }
-              
-              return DropdownMenuItem<DeviceStatus>(
-                value: status,
-                child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: backgroundColor,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(iconData, color: iconColor, size: 20),
-                      SizedBox(width: 8),
-                      Text(
-                        _getStatusLabel(status),
-                        style: TextStyle(color: iconColor, fontWeight: FontWeight.w500),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }).toList(),
-            onChanged: (value) {
-              if (value != null) {
-                setState(() {
-                  _selectedStatus = value;
-                });
-              }
-            },
-            validator: (value) {
-              if (value == null) {
-                return '請選擇設備狀態';
-              }
-              return null;
-            },
+          );
+        }).toList(),
+        onChanged: (value) {
+          if (value != null) {
+            setState(() {
+              _selectedStatus = value;
+            });
+          }
+        },
+        validator: (value) {
+          if (value == null) {
+            return '請選擇設備狀態';
+          }
+          return null;
+        },
       ),
     );
   }
@@ -771,24 +772,26 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
                       if (photo != null) {
                         // 創建應用程序的文檔目錄
                         final appDir = await getApplicationDocumentsDirectory();
-                        final deviceImagesDir = Directory('${appDir.path}/device_images');
+                        final deviceImagesDir =
+                            Directory('${appDir.path}/device_images');
                         if (!deviceImagesDir.existsSync()) {
                           deviceImagesDir.createSync(recursive: true);
                         }
 
                         // 生成唯一的文件名
-                        final fileName = 'device_${DateTime.now().millisecondsSinceEpoch}${path.extension(photo.path)}';
-                        final savedImage = File('${deviceImagesDir.path}/$fileName');
+                        final fileName =
+                            'device_${DateTime.now().millisecondsSinceEpoch}${path.extension(photo.path)}';
+                        final savedImage =
+                            File('${deviceImagesDir.path}/$fileName');
 
                         // 複製照片到應用程序目錄
                         await File(photo.path).copy(savedImage.path);
 
+                        if (!mounted) return;
                         setState(() {
                           _photoFile = savedImage;
                           _photoPath = savedImage.path;
                         });
-
-                        if (!mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('照片已保存')),
                         );
@@ -821,8 +824,14 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Image.file(
-                                  _photoFile!,
-                                  fit: BoxFit.contain,
+                              _photoFile!,
+                              fit: BoxFit.contain,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  const Padding(
+                                padding: EdgeInsets.all(32),
+                                child: Icon(Icons.broken_image,
+                                    size: 64, color: Colors.grey),
+                              ),
                             ),
                             ButtonBar(
                               children: [
@@ -851,13 +860,21 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
                       width: 80,
                       height: 80,
                       fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => Container(
+                        width: 80,
+                        height: 80,
+                        color: Colors.grey.withOpacity(0.1),
+                        child:
+                            const Icon(Icons.broken_image, color: Colors.grey),
+                      ),
                     ),
                   ),
                 ),
               ],
             ],
           ),
-          if (field.isRequired && _photoFile == null) ...[
+          if (field.isRequired &&
+              (_photoFile == null || !_photoFile!.existsSync())) ...[
             const SizedBox(height: 4),
             const Text(
               '需要拍攝照片',
@@ -884,37 +901,18 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
     if (kDebugMode) {
       print('打開表單配置畫面...');
     }
-    final result = await Navigator.push(
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => const FormConfigScreen(),
       ),
     );
-    
+    if (!mounted) return;
     if (kDebugMode) {
       print('從表單配置畫面返回，重新加載表單配置...');
     }
-    
-    setState(() {
-      _formFields = null;
-    });
-    
-    if (kDebugMode) {
-      print('正在重新加載設備數據...');
-      print('正在重新加載表單配置...');
-      print('表單配置重新加載完成，表單字段數量: ${_formFields?.length ?? 0}');
-    }
-    
-    if (mounted) {
-      setState(() {});
-      if (kDebugMode) {
-        print('已重建編輯頁面界面');
-      }
-    } else {
-      if (kDebugMode) {
-        print('頁面已卸載，不進行重建');
-      }
-    }
+    // 真係重新讀取最新配置並套用，唔好淨係 setState 重建舊欄位
+    await _loadFormConfiguration();
   }
 
   // 添加通用字段構建方法
@@ -922,18 +920,19 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
     switch (field.type) {
       case FormFieldType.photo:
         return _buildPhotoField(field);
-      
+
       case FormFieldType.scanner:
         return _buildScannerField(field);
-      
+
       case FormFieldType.dropdown:
         return _buildDropdownField(field);
-      
+
       case FormFieldType.text:
       default:
-        final controller = _dynamicControllers[field.id] ?? TextEditingController();
+        final controller =
+            _dynamicControllers[field.id] ?? TextEditingController();
         _dynamicControllers[field.id] = controller;
-        
+
         return _buildFormField(
           field.name,
           TextFormField(
@@ -943,7 +942,7 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
               border: const OutlineInputBorder(),
             ),
             validator: (value) {
-              if (field.isRequired && (value == null || value.isEmpty)) {
+              if (field.isRequired && (value == null || value.trim().isEmpty)) {
                 return '請輸入${field.name}';
               }
               return null;
@@ -957,7 +956,7 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
   Widget _buildScannerField(FormFieldConfig field) {
     final controller = _dynamicControllers[field.id] ?? TextEditingController();
     _dynamicControllers[field.id] = controller;
-    
+
     return _buildFormField(
       field.name,
       Column(
@@ -972,28 +971,28 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
               suffixIcon: IconButton(
                 icon: const Icon(Icons.qr_code_scanner),
                 onPressed: () async {
-                    final result = await Navigator.push<String>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const BarcodeScannerScreen(),
-                      ),
-                    );
-                    
-                    if (result != null && mounted) {
-                      setState(() {
-                        controller.text = result;
+                  final result = await Navigator.push<String>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const BarcodeScannerScreen(),
+                    ),
+                  );
+
+                  if (result != null && mounted) {
+                    setState(() {
+                      controller.text = result;
                     });
                   }
                 },
               ),
             ),
             validator: (value) {
-              if (field.isRequired && (value == null || value.isEmpty)) {
+              if (field.isRequired && (value == null || value.trim().isEmpty)) {
                 return '請掃描${field.name}';
               }
               return null;
             },
-            ),
+          ),
         ],
       ),
     );
@@ -1023,7 +1022,7 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
           });
         },
         validator: (value) {
-          if (field.isRequired && (value == null || value.isEmpty)) {
+          if (field.isRequired && (value == null || value.trim().isEmpty)) {
             return '請選擇${field.name}';
           }
           return null;
@@ -1033,22 +1032,35 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
   }
 
   Future<void> _loadFormConfiguration() async {
+    if (!mounted) return;
     setState(() {
       _isLoadingFormConfig = true;
     });
-    
+
     try {
       final service = ref.read(formConfigServiceProvider);
       final result = await service.getFormConfiguration();
-      
+      if (!mounted) return;
+
       result.when(
         success: (config) {
+          if (!mounted) return;
           setState(() {
             _formFields = config.getVisibleFields();
             _isLoadingFormConfig = false;
+            // 新顯示嘅自訂欄位要帶返設備本身儲存嘅值，唔好變空白
+            final saved = widget.device.dynamicFields ?? const {};
+            for (final field in _formFields!) {
+              final value = saved[field.id];
+              if (value == null) continue;
+              _dynamicControllers.putIfAbsent(
+                  field.id, () => TextEditingController(text: value));
+              _dropdownValues.putIfAbsent(field.id, () => value);
+            }
           });
         },
         failure: (message) {
+          if (!mounted) return;
           setState(() {
             _formFields = FormConfiguration.createDefault().getVisibleFields();
             _isLoadingFormConfig = false;
@@ -1056,6 +1068,7 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
         },
       );
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _formFields = FormConfiguration.createDefault().getVisibleFields();
         _isLoadingFormConfig = false;
@@ -1081,4 +1094,4 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
         return '其他';
     }
   }
-} 
+}
