@@ -8,8 +8,8 @@ abstract class ApiClient {
 class DioClient implements ApiClient {
   final Dio _dio = Dio(BaseOptions(
     baseUrl: 'https://api.example.com',
-    connectTimeout: 5000,
-    receiveTimeout: 3000,
+    connectTimeout: const Duration(milliseconds: 5000),
+    receiveTimeout: const Duration(milliseconds: 3000),
   ));
 
   @override
@@ -27,3 +27,11 @@ class DioClient implements ApiClient {
     throw UnimplementedError();
   }
 } 
+class NetworkException implements Exception {
+  final String message;
+  NetworkException(this.message);
+  factory NetworkException.fromDioError(DioException e) =>
+      NetworkException(e.message ?? '網絡錯誤');
+  @override
+  String toString() => message;
+}

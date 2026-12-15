@@ -1,4 +1,4 @@
-name: device_management
+name: device_management_new
 description: A new Flutter project.
 publish_to: 'none'
 version: 1.0.0+1
@@ -10,7 +10,6 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.2
-  provider: ^6.1.1
   sqflite: ^2.3.2
   path: ^1.8.3
   intl: ^0.18.1
@@ -20,27 +19,29 @@ dependencies:
   file_picker: ^6.1.1
   path_provider: ^2.1.1
   share_plus: ^7.0.0
-  open_file: ^3.3.1
   mobile_scanner: ^3.5.5
   permission_handler: ^11.0.1
   firebase_core: ^2.24.2
-  cloud_firestore: ^4.13.6
-  firebase_storage: ^11.5.6
-  firebase_auth: ^4.15.3
-  google_sign_in: ^6.1.6
   syncfusion_flutter_core: ^23.1.44
   syncfusion_flutter_pdf: ^23.1.44
-  syncfusion_flutter_xlsio: ^23.1.44
-  syncfusion_flutter_datagrid: ^23.1.44
-  syncfusion_flutter_charts: ^23.1.44
-  syncfusion_flutter_gauges: ^23.1.44
-  syncfusion_flutter_sliders: ^23.1.44
-  syncfusion_flutter_calendar: ^23.1.44
-  syncfusion_flutter_datepicker: ^23.1.44
-  syncfusion_flutter_treemap: ^23.1.44
-  syncfusion_flutter_barcodes: ^23.1.44
-  syncfusion_flutter_maps: ^23.1.44
-  syncfusion_flutter_signaturepad: ^23.1.44
+  animated_text_kit: ^4.2.2
+  cross_file: ^0.3.4+2
+  device_info_plus: ^10.1.0
+  dio: ^5.5.0
+  excel: ^4.0.3
+  file_selector: ^1.0.3
+  flutter_barcode_scanner: ^2.0.0
+  flutter_pdfview: ^1.3.2
+  flutter_riverpod: ^2.5.1
+  google_mlkit_text_recognition: ^0.13.0
+  hive: ^2.2.3
+  hive_flutter: ^1.1.0
+  html: ^0.15.4
+  image_picker: ^1.1.2
+  package_info_plus: ^8.0.0
+  pdf: ^3.11.1
+  url_launcher: ^6.3.0
+  webview_flutter: ^4.8.0
 
 dev_dependencies:
   flutter_test:
@@ -53,8 +54,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/images/
-    - assets/icons/
     - assets/fonts/
   
   fonts:

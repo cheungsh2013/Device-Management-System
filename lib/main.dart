@@ -174,7 +174,7 @@ class MyApp extends StatelessWidget {
             minimumSize: const Size(double.infinity, 44),
           ),
         ),
-        cardTheme: CardTheme(
+        cardTheme: CardThemeData(
           color: Colors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(

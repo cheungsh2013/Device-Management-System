@@ -26,29 +26,29 @@ class ExcelService {
 
       // 添加表頭
       sheet.appendRow([
-        '設備名稱',
-        '設備型號',
-        '序列號',
-        '設備類型',
-        '狀態',
+        TextCellValue('設備名稱'),
+        TextCellValue('設備型號'),
+        TextCellValue('序列號'),
+        TextCellValue('設備類型'),
+        TextCellValue('狀態'),
       ]);
 
       // 設置列寬
-      sheet.setColWidth(0, 20); // 設備名稱
-      sheet.setColWidth(1, 15); // 設備型號
-      sheet.setColWidth(2, 20); // 序列號
-      sheet.setColWidth(3, 12); // 設備類型
-      sheet.setColWidth(4, 15); // 狀態
+      sheet.setColumnWidth(0, 20); // 設備名稱
+      sheet.setColumnWidth(1, 15); // 設備型號
+      sheet.setColumnWidth(2, 20); // 序列號
+      sheet.setColumnWidth(3, 12); // 設備類型
+      sheet.setColumnWidth(4, 15); // 狀態
 
       // 添加數據
       for (var device in devices) {
         sheet.appendRow([
-          device.name,
-          device.deviceModel,
-          device.serialNumber,
-          _getTypeLabel(device.type),
-          _getStatusLabel(device.status),
-        ]);
+        TextCellValue(device.name),
+        TextCellValue(device.deviceModel),
+        TextCellValue(device.serialNumber),
+        TextCellValue(_getTypeLabel(device.type)),
+        TextCellValue(_getStatusLabel(device.status)),
+      ]);
       }
 
       // 保存文件
@@ -509,19 +509,19 @@ class ExcelService {
 
       // 添加表頭
       sheet.appendRow([
-        '設備名稱',
-        '設備型號',
-        '序列號',
-        '設備類型',
-        '狀態',
+        TextCellValue('設備名稱'),
+        TextCellValue('設備型號'),
+        TextCellValue('序列號'),
+        TextCellValue('設備類型'),
+        TextCellValue('狀態'),
       ]);
 
       // 設置列寬
-      sheet.setColWidth(0, 20); // 設備名稱
-      sheet.setColWidth(1, 15); // 設備型號
-      sheet.setColWidth(2, 20); // 序列號
-      sheet.setColWidth(3, 12); // 設備類型
-      sheet.setColWidth(4, 15); // 狀態
+      sheet.setColumnWidth(0, 20); // 設備名稱
+      sheet.setColumnWidth(1, 15); // 設備型號
+      sheet.setColumnWidth(2, 20); // 序列號
+      sheet.setColumnWidth(3, 12); // 設備類型
+      sheet.setColumnWidth(4, 15); // 狀態
 
       // 保存文件
       final directory = await getApplicationDocumentsDirectory();
