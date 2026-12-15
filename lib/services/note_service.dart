@@ -62,7 +62,7 @@ class NoteService {
       }
       return Note.fromJson(entry);
     }).toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return notes;
   }
 
@@ -140,15 +140,18 @@ class NoteService {
     }
   }
 
-  static Future<void> saveNote(String content, String? imagePath) {
+  static Future<void> saveNote(String content, String? imagePath, {String title = ''}) {
     return _synchronized(() async {
       // Throws if the existing file is unrecoverably corrupt, rather than
       // overwriting all existing notes with just this one.
       final notes = await _loadNotes();
+      final now = DateTime.now();
       notes.add(Note(
         id: _uuid.v4(),
+        title: title,
         content: content,
-        createdAt: DateTime.now(),
+        createdAt: now,
+        updatedAt: now,
         imagePath: imagePath,
       ));
       await _writeNotesAtomically(notes);

@@ -6,6 +6,7 @@ import 'project_list_screen.dart';
 import 'notes_screen.dart';
 import 'report_screen.dart';
 import '../services/device_service.dart';
+import '../widgets/weather_header.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -290,7 +291,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 50),
+                const SizedBox(height: 24),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Column(
@@ -316,10 +317,12 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                           color: Colors.grey,
                         ),
                       ),
+                      const SizedBox(height: 14),
+                      const WeatherHeader(),
                     ],
                   ),
                 ),
-                const SizedBox(height: 60),
+                const SizedBox(height: 20),
                 Expanded(
                   child: _buildMainContentArea(),
                 ),
@@ -378,10 +381,10 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
           children: [
             GridView.count(
               crossAxisCount: 2,
-              childAspectRatio: 1.7,
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 42),
-              mainAxisSpacing: 16,
-              crossAxisSpacing: 16,
+              childAspectRatio: 0.85,
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 42),
+              mainAxisSpacing: 18,
+              crossAxisSpacing: 18,
               physics: const NeverScrollableScrollPhysics(),
               shrinkWrap: true,
               children: [
@@ -460,19 +463,19 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
           elevation: 2,
           margin: const EdgeInsets.all(0),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(24),
           ),
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(24),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(6),
+                    padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
                       color: color.withOpacity(0.2),
                       shape: BoxShape.circle,
@@ -480,23 +483,26 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                     child: Icon(
                       icon,
                       color: color,
-                      size: 24,
+                      size: 56,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
                     description,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 10,
+                      fontSize: 13,
                       color: Colors.grey[600],
                     ),
                   ),

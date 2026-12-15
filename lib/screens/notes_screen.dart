@@ -81,64 +81,90 @@ class _NotesScreenState extends State<NotesScreen> {
     }
   }
 
-  Future<void> _editNote(Note note) async {
-    final TextEditingController controller =
-        TextEditingController(text: note.content);
+  Future<void> _showNoteDialog({Note? note}) async {
+    final titleController = TextEditingController(text: note?.title ?? '');
+    final contentController =
+        TextEditingController(text: note?.content ?? '');
 
-    final result = await showDialog<String>(
+    final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('編輯筆記'),
-        content: TextField(
-          controller: controller,
-          maxLines: null,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            hintText: '輸入筆記內容',
+        title: Text(note == null ? '新增筆記' : '編輯筆記'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleController,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  labelText: '標題（可留空）',
+                  hintText: '例如：邊間舖頭要跟進',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: contentController,
+                maxLines: 6,
+                minLines: 3,
+                autofocus: note == null,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  labelText: '內容',
+                  hintText: '輸入筆記內容',
+                ),
+              ),
+            ],
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(context).pop(false),
             child: const Text('取消'),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
             child: const Text('儲存'),
           ),
         ],
       ),
     );
 
-    controller.dispose();
-    if (!mounted) return;
-    if (result != null && result.trim().isEmpty) {
+    final title = titleController.text.trim();
+    final content = contentController.text.trim();
+    titleController.dispose();
+    contentController.dispose();
+    if (result != true || !mounted) return;
+    if (title.isEmpty && content.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('筆記內容不能為空')),
+        const SnackBar(content: Text('標題同內容唔可以同時空白')),
       );
       return;
     }
-    if (result != null) {
-      try {
-        final updatedNote = Note(
+    try {
+      if (note == null) {
+        await NoteService.saveNote(content, null, title: title);
+      } else {
+        await NoteService.updateNote(Note(
           id: note.id,
-          content: result,
+          title: title,
+          content: content,
           createdAt: note.createdAt,
+          updatedAt: DateTime.now(),
           imagePath: note.imagePath,
+        ));
+      }
+      await _loadNotes();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(note == null ? '筆記已新增' : '筆記已更新')),
         );
-        await NoteService.updateNote(updatedNote);
-        await _loadNotes();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('筆記已更新')),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('更新筆記失敗：$e')),
-          );
-        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('儲存筆記失敗：$e')),
+        );
       }
     }
   }
@@ -179,6 +205,11 @@ class _NotesScreenState extends State<NotesScreen> {
       appBar: AppBar(
         title: const Text('我的筆記'),
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _showNoteDialog(),
+        icon: const Icon(Icons.add),
+        label: const Text('新增筆記'),
+      ),
       body: _notes.isEmpty
           ? const Center(
               child: Column(
@@ -197,6 +228,14 @@ class _NotesScreenState extends State<NotesScreen> {
                       color: Colors.grey,
                     ),
                   ),
+                  SizedBox(height: 8),
+                  Text(
+                    '撳右下角「＋ 新增筆記」寫低備忘',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.grey,
+                    ),
+                  ),
                 ],
               ),
             )
@@ -207,7 +246,10 @@ class _NotesScreenState extends State<NotesScreen> {
                 final note = _notes[index];
                 return Card(
                   margin: const EdgeInsets.only(bottom: 16),
-                  child: Column(
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => _showNoteDialog(note: note),
+                    child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (note.imagePath != null)
@@ -266,14 +308,25 @@ class _NotesScreenState extends State<NotesScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              note.content,
-                              style: const TextStyle(fontSize: 16),
-                            ),
+                            if (note.title.isNotEmpty) ...[
+                              Text(
+                                note.title,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                            ],
+                            if (note.content.isNotEmpty)
+                              Text(
+                                note.content,
+                                style: const TextStyle(fontSize: 16),
+                              ),
                             const SizedBox(height: 8),
                             Text(
                               DateFormat('yyyy/MM/dd HH:mm')
-                                  .format(note.createdAt),
+                                  .format(note.updatedAt),
                               style: TextStyle(
                                 fontSize: 14,
                                 color: Colors.grey[600],
@@ -286,7 +339,7 @@ class _NotesScreenState extends State<NotesScreen> {
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           TextButton.icon(
-                            onPressed: () => _editNote(note),
+                            onPressed: () => _showNoteDialog(note: note),
                             icon: const Icon(Icons.edit),
                             label: const Text('編輯'),
                           ),
@@ -304,6 +357,7 @@ class _NotesScreenState extends State<NotesScreen> {
                         ],
                       ),
                     ],
+                    ),
                   ),
                 );
               },

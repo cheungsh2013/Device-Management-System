@@ -107,6 +107,20 @@ class HtmlReportService {
       font-size: 12px;
       font-weight: bold;
     }
+    .table-photo {
+      max-width: 120px;
+      max-height: 120px;
+      object-fit: cover;
+      border-radius: 4px;
+      display: block;
+    }
+    .card-photo-thumb {
+      max-width: 120px;
+      max-height: 120px;
+      object-fit: cover;
+      border-radius: 4px;
+      display: block;
+    }
     .card-image {
       width: 100%;
       height: 200px;
@@ -206,6 +220,14 @@ class HtmlReportService {
       for (var device in devices) {
         buffer.write('<tr>');
         for (final column in columns) {
+          if (column.key == 'photo') {
+            // 照片欄直接嵌入圖片，唔出檔案路徑；冇相/檔案唔見咗就留空。
+            final uri = photoDataUriForPath(device.photoPath);
+            buffer.write(uri == null
+                ? '<td></td>'
+                : '<td><img src="$uri" class="table-photo" alt="設備圖片"></td>');
+            continue;
+          }
           final value = _escapeHtml(deviceColumnValue(device, column));
           if (column.key == 'deviceStatus') {
             buffer.write('<td class="status-${status.name}">$value</td>');
@@ -234,19 +256,11 @@ class HtmlReportService {
           </div>
         ''';
         
-        if (device.photoPath != null) {
-          try {
-            final file = File(device.photoPath!);
-            if (file.existsSync()) {
-              final bytes = file.readAsBytesSync();
-              final base64Image = base64Encode(bytes);
-              imageHtml = '''
-                <img src="data:image/jpeg;base64,$base64Image" class="card-image" alt="設備圖片">
-              ''';
-            }
-          } catch (e) {
-            print('處理圖片時發生錯誤: $e');
-          }
+        final photoUri = photoDataUriForPath(device.photoPath);
+        if (photoUri != null) {
+          imageHtml = '''
+            <img src="$photoUri" class="card-image" alt="設備圖片">
+          ''';
         }
 
         buffer.write('''
@@ -257,7 +271,7 @@ class HtmlReportService {
             </div>
             $imageHtml
             <div class="card-content">
-              ${columns.map((c) => '<div class="card-row"><span class="card-label">${_escapeHtml(c.header)}:</span><span class="card-value">${_escapeHtml(deviceColumnValue(device, c))}</span></div>').join()}
+              ${columns.map((c) => _cardRow(device, c, photoUri)).join()}
             </div>
           </div>
         ''');
@@ -265,6 +279,41 @@ class HtmlReportService {
     }
     
     return buffer.toString();
+  }
+
+  /// 將照片檔案讀成 base64 data URI 嵌入 HTML，唔出檔案路徑。
+  /// 路徑為空、檔案唔存在或讀取失敗時回 null（匯出留空）。
+  static String? photoDataUriForPath(String? path) {
+    if (path == null || path.trim().isEmpty) return null;
+    try {
+      final file = File(path);
+      if (!file.existsSync()) return null;
+      final bytes = file.readAsBytesSync();
+      if (bytes.isEmpty) return null;
+      final lower = path.toLowerCase();
+      final mime = lower.endsWith('.png')
+          ? 'image/png'
+          : lower.endsWith('.gif')
+              ? 'image/gif'
+              : lower.endsWith('.webp')
+                  ? 'image/webp'
+                  : 'image/jpeg';
+      return 'data:$mime;base64,${base64Encode(bytes)}';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _cardRow(Device device, ExportColumn column, String? photoUri) {
+    final label = _escapeHtml(column.header);
+    if (column.key == 'photo') {
+      final value = photoUri == null
+          ? ''
+          : '<img src="$photoUri" class="card-photo-thumb" alt="設備圖片">';
+      return '<div class="card-row"><span class="card-label">$label:</span><span class="card-value">$value</span></div>';
+    }
+    final value = _escapeHtml(deviceColumnValue(device, column));
+    return '<div class="card-row"><span class="card-label">$label:</span><span class="card-value">$value</span></div>';
   }
 
   static String _escapeHtml(String text) {
