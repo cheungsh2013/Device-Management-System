@@ -8,10 +8,8 @@ on:
 permissions:
   contents: read
 
-
 jobs:
   build:
-    name: Build APK
     runs-on: ubuntu-latest
 
     steps:
