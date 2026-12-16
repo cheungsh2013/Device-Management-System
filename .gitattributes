@@ -17,8 +17,9 @@ assets/**/*.gif filter=lfs diff=lfs merge=lfs -text
 assets/**/*.ico filter=lfs diff=lfs merge=lfs -text
 assets/**/*.pdf filter=lfs diff=lfs merge=lfs -text
 # 追蹤字體文件
-assets/**/*.ttf filter=lfs diff=lfs merge=lfs -text
-assets/**/*.otf filter=lfs diff=lfs merge=lfs -text
+# 字體唔好用 LFS：CI checkout 冇拉 LFS 會攞到 132-byte pointer 檔，PDF 解析字體即爆 RangeError
+assets/**/*.ttf !filter !diff !merge -text
+assets/**/*.otf !filter !diff !merge -text
 # 追蹤其他大文件
 *.zip filter=lfs diff=lfs merge=lfs -text
 *.tar.gz filter=lfs diff=lfs merge=lfs -text

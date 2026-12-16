@@ -18,32 +18,46 @@ import 'device_export.dart';
 class PdfService {
   static pw.Font? _chineseFont;
   
+  /// 驗證字體 bytes 係真 TTF，唔係 Git LFS pointer 檔之類嘅垃圾。
+  /// LFS pointer 得 132 bytes，pdf 套件解析嗰陣會喺 offset 135
+  /// 爆 RangeError (byteOffset) —— 呢個就係之前 PDF 一直失敗嘅根源：
+  /// .gitattributes 將 assets/**/*.ttf 交俾 LFS，CI checkout 冇拉
+  /// LFS，APK 入面嘅字體只係 pointer 文字檔。
+  static bool isValidFontBytes(Uint8List bytes) {
+    if (bytes.length < 100000) return false;
+    // TTF magic: 0x00010000 / 'true' / 'OTTO' / 'ttcf'
+    final magic = ByteData.sublistView(bytes).getUint32(0);
+    return magic == 0x00010000 ||
+        magic == 0x74727565 || // true
+        magic == 0x4F54544F || // OTTO
+        magic == 0x74746366; // ttcf
+  }
+
+  /// 安全載入中文字體：任何問題（檔案唔見、LFS pointer、損壞）
+  /// 都回 null 用預設字體，永不 throw 拖冧成份 PDF。
+  static Future<pw.Font?> loadChineseFont() async {
+    if (_chineseFont != null) return _chineseFont;
+    try {
+      final fontData =
+          await rootBundle.load('assets/fonts/NotoSansTC-Regular.ttf');
+      // 複製做 offset 0 嘅 bytes，唔好俾 ByteData view offset 影響解析
+      final bytes = Uint8List.fromList(fontData.buffer
+          .asUint8List(fontData.offsetInBytes, fontData.lengthInBytes));
+      if (!isValidFontBytes(bytes)) {
+        print('中文字體無效（${bytes.length} bytes，可能係 LFS pointer），用預設字體');
+        return null;
+      }
+      _chineseFont = pw.Font.ttf(ByteData.view(bytes.buffer));
+      return _chineseFont;
+    } catch (e) {
+      print('載入中文字體失敗，用預設字體: $e');
+      return null;
+    }
+  }
+
   // 初始化中文字體資源
   static Future<void> initChineseFontResource() async {
-    if (_chineseFont == null) {
-      try {
-        print('預先初始化中文字體資源...');
-        final fontData = await rootBundle.load('assets/fonts/NotoSansTC-Regular.ttf');
-        final Uint8List fontBytes = fontData.buffer.asUint8List();
-        print('字體文件大小: ${fontBytes.length} bytes');
-        
-        if (fontBytes.length < 100000) {  // 檢查字體文件大小
-          print('警告：字體文件可能不完整');
-          throw Exception('字體文件太小，可能不完整');
-        }
-        
-        try {
-          _chineseFont = pw.Font.ttf(ByteData.view(fontBytes.buffer));
-          print('中文字體資源預加載成功');
-        } catch (e) {
-          print('字體數據轉換失敗: $e');
-          throw Exception('字體數據轉換失敗');
-        }
-      } catch (e) {
-        print('預加載中文字體失敗: $e');
-        _chineseFont = null;
-      }
-    }
+    await loadChineseFont();
   }
 
   static String _getTypeLabel(DeviceType type) {
@@ -138,7 +152,7 @@ class PdfService {
     }
   }
 
-  static pw.Widget _buildHeaderCell(String text, pw.Font font, bool isHeader) {
+  static pw.Widget _buildHeaderCell(String text, pw.Font? font, bool isHeader) {
     return pw.Container(
       padding: const pw.EdgeInsets.all(8),
       child: pw.Text(
@@ -153,7 +167,7 @@ class PdfService {
     );
   }
 
-  static pw.Widget _buildContentCell(String text, pw.Font font) {
+  static pw.Widget _buildContentCell(String text, pw.Font? font) {
     return pw.Padding(
       padding: const pw.EdgeInsets.all(8),
       child: pw.Text(
@@ -524,11 +538,23 @@ class PdfService {
                   height: decoded.height > decoded.width ? maxSide : null);
             }
             final jpeg = img.encodeJpg(decoded, quality: 80);
-            if (jpeg.isNotEmpty) result = pw.MemoryImage(jpeg);
+            // 驗證重新編碼嘅 JPEG 完整（SOI/EOI + 可以再解碼），
+            // 先交俾 pdf 套件，唔好喺 save 時先爆。
+            if (jpeg.length > 100 &&
+                jpeg[0] == 0xFF &&
+                jpeg[1] == 0xD8 &&
+                jpeg[jpeg.length - 2] == 0xFF &&
+                jpeg[jpeg.length - 1] == 0xD9 &&
+                img.decodeJpg(jpeg) != null) {
+              result = pw.MemoryImage(jpeg);
+            } else {
+              print('相片重新編碼驗證失敗，跳過: $path');
+            }
           }
         }
       }
-    } catch (_) {
+    } catch (e) {
+      print('相片載入失敗，跳過 $path: $e');
       result = null;
     }
     _imageCache[path] = result;
@@ -537,11 +563,24 @@ class PdfService {
 
   Future<Result<File>> exportDevices(List<Device> devices,
       {String theme = '設備清單', String? fileName}) async {
+    final first = await _exportDevicesOnce(devices,
+        theme: theme, fileName: fileName, includePhotos: true);
+    if (first.isSuccess) return first;
+    // 任何原因失敗（壞相、字體、版面）都重試一次唔加相，
+    // 寧願冇相都好過成份 PDF 出唔到。
+    print('PDF 生成失敗，重試唔加相: ${first.error}');
+    _imageCache.clear();
+    return _exportDevicesOnce(devices,
+        theme: theme, fileName: fileName, includePhotos: false);
+  }
+
+  Future<Result<File>> _exportDevicesOnce(List<Device> devices,
+      {required String theme,
+      String? fileName,
+      required bool includePhotos}) async {
     try {
-      // 加載中文字體
-      final fontData = await rootBundle.load('assets/fonts/NotoSansTC-Regular.ttf');
-      final ttf = pw.Font.ttf(fontData);
-      
+      final ttf = await loadChineseFont();
+
       // 創建 PDF 文檔
       final pdf = pw.Document();
       
@@ -639,7 +678,7 @@ class PdfService {
                           else if (column.key == 'photo')
                             pw.Padding(
                               padding: const pw.EdgeInsets.all(4),
-                              child: _safeMemoryImage(device.photoPath) == null
+                              child: !includePhotos || _safeMemoryImage(device.photoPath) == null
                                   ? pw.Text('',
                                       style: pw.TextStyle(font: ttf, fontSize: 10))
                                   : pw.Image(
@@ -708,7 +747,7 @@ class PdfService {
                       pw.SizedBox(
                         height: 260,
                         child: pw.Center(
-                          child: _safeMemoryImage(device.photoPath) != null
+                          child: includePhotos && _safeMemoryImage(device.photoPath) != null
                               ? pw.Image(
                                   _safeMemoryImage(device.photoPath)!,
                                   fit: pw.BoxFit.contain,
@@ -731,7 +770,7 @@ class PdfService {
                                 _buildInfoRow(
                                   column.header,
                                   column.key == 'photo'
-                                      ? (_safeMemoryImage(device.photoPath) == null
+                                      ? (!includePhotos || _safeMemoryImage(device.photoPath) == null
                                           ? '無'
                                           : '見上圖')
                                       : deviceColumnValue(device, column),
@@ -761,7 +800,7 @@ class PdfService {
     }
   }
   
-  pw.Widget _buildInfoRow(String label, String value, pw.Font ttf) {
+  pw.Widget _buildInfoRow(String label, String value, pw.Font? ttf) {
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 4),
       child: pw.Row(

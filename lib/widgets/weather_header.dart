@@ -14,6 +14,7 @@ class WeatherHeader extends StatefulWidget {
 class _WeatherHeaderState extends State<WeatherHeader> {
   final WeatherService _service = WeatherService();
   WeatherInfo? _info;
+  List<HkoWarning> _warnings = const [];
   bool _loading = true;
   bool _failed = false;
 
@@ -34,6 +35,10 @@ class _WeatherHeaderState extends State<WeatherHeader> {
         });
       }
     }
+    // 天文台警告獨立攞，失敗靜靜地冇 chips，唔阻天氣
+    _service.fetchWarnings().then((warnings) {
+      if (mounted) setState(() => _warnings = warnings);
+    });
     try {
       final info = await _service.getWeather(forceRefresh: forceRefresh);
       if (!mounted) return;
@@ -177,6 +182,10 @@ class _WeatherHeaderState extends State<WeatherHeader> {
                   ),
                 ],
               ),
+              if (_warnings.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                _warningChips(),
+              ],
             ],
           ),
         ),
@@ -189,6 +198,82 @@ class _WeatherHeaderState extends State<WeatherHeader> {
             color: color,
           ),
         ),
+      ],
+    );
+  }
+
+
+  ({Color bg, Color fg, IconData icon}) _warningStyle(HkoWarning w) {
+    switch (w.code) {
+      case 'WRAINA':
+        return (bg: Colors.amber, fg: Colors.black87, icon: Icons.umbrella);
+      case 'WRAINR':
+        return (bg: Colors.red, fg: Colors.white, icon: Icons.umbrella);
+      case 'WRAINB':
+        return (bg: Colors.black, fg: Colors.white, icon: Icons.umbrella);
+      case 'TC1':
+        return (bg: Colors.teal, fg: Colors.white, icon: Icons.air);
+      case 'TC3':
+        return (bg: Colors.orange, fg: Colors.white, icon: Icons.air);
+      case 'TC8NE':
+      case 'TC8NW':
+      case 'TC8SE':
+      case 'TC8SW':
+      case 'TC9':
+      case 'TC10':
+        return (bg: Colors.deepOrange, fg: Colors.white, icon: Icons.air);
+      case 'WTS':
+        return (bg: Colors.deepPurple, fg: Colors.white, icon: Icons.thunderstorm);
+      case 'WL':
+        return (bg: Colors.brown, fg: Colors.white, icon: Icons.landscape);
+      case 'WFIREY':
+        return (bg: Colors.amber, fg: Colors.black87, icon: Icons.local_fire_department);
+      case 'WFIRER':
+        return (bg: Colors.red, fg: Colors.white, icon: Icons.local_fire_department);
+      case 'WCOLD':
+        return (bg: Colors.blue, fg: Colors.white, icon: Icons.ac_unit);
+      case 'WHOT':
+        return (bg: Colors.deepOrange, fg: Colors.white, icon: Icons.wb_sunny);
+      default:
+        return (bg: Colors.blueGrey, fg: Colors.white, icon: Icons.warning_amber);
+    }
+  }
+
+  Widget _warningChips({bool detailed = false}) {
+    if (_warnings.isEmpty) return const SizedBox.shrink();
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final w in _warnings)
+          Builder(builder: (_) {
+            final style = _warningStyle(w);
+            final suffix = detailed && w.issueTime != null
+                ? '（${_hhmm(w.issueTime!)} 發出）'
+                : '';
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: style.bg,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(style.icon, size: 14, color: style.fg),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${w.label}$suffix',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: style.fg,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
       ],
     );
   }
@@ -221,6 +306,15 @@ class _WeatherHeaderState extends State<WeatherHeader> {
                         : Colors.blue[700],
                   ),
                 ),
+                if (_warnings.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    '天文台警告',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  _warningChips(detailed: true),
+                ],
                 if (info.isFallbackLocation) ...[
                   const SizedBox(height: 4),
                   Text(

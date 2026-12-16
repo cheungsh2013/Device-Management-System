@@ -15,6 +15,14 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Verify font asset is real (not LFS pointer)
+        run: |
+          size=$(stat -c%s assets/fonts/NotoSansTC-Regular.ttf)
+          echo "font size: $size"
+          test "$size" -gt 1000000
 
       - name: Setup Java
         uses: actions/setup-java@v4

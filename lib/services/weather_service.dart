@@ -153,6 +153,105 @@ class WeatherInfo {
       );
 }
 
+
+/// 香港天文台生效中警告（warnsum）
+class HkoWarning {
+  final String key; // e.g. WRAIN, TC, WTS
+  final String name; // e.g. 暴雨警告信號
+  final String code; // e.g. WRAINA, TC8NE
+  final DateTime? issueTime;
+  final DateTime? expireTime;
+
+  const HkoWarning({
+    required this.key,
+    required this.name,
+    required this.code,
+    this.issueTime,
+    this.expireTime,
+  });
+
+  /// 顯示名：黃色暴雨警告 / 八號東北烈風或暴風信號 等
+  String get label => hkoWarningLabel(key, code, name);
+
+  /// 嚴重程度排序（大 = 嚴重），俾 UI 排先後
+  int get severity => hkoWarningSeverity(code);
+}
+
+/// warnsum code -> 中文顯示名
+String hkoWarningLabel(String key, String code, String name) {
+  switch (code) {
+    case 'WRAINA':
+      return '黃色暴雨警告';
+    case 'WRAINR':
+      return '紅色暴雨警告';
+    case 'WRAINB':
+      return '黑色暴雨警告';
+    case 'TC1':
+      return '一號戒備信號';
+    case 'TC3':
+      return '三號強風信號';
+    case 'TC8NE':
+      return '八號東北烈風或暴風信號';
+    case 'TC8NW':
+      return '八號西北烈風或暴風信號';
+    case 'TC8SE':
+      return '八號東南烈風或暴風信號';
+    case 'TC8SW':
+      return '八號西南烈風或暴風信號';
+    case 'TC9':
+      return '九號烈風或暴風風力增強信號';
+    case 'TC10':
+      return '十號颶風信號';
+    case 'WTS':
+      return '雷暴警告';
+    case 'WL':
+      return '山泥傾瀉警告';
+    case 'WFIREY':
+      return '黃色火災危險警告';
+    case 'WFIRER':
+      return '紅色火災危險警告';
+    case 'WCOLD':
+      return '寒冷天氣警告';
+    case 'WHOT':
+      return '酷熱天氣警告';
+    case 'WFROST':
+      return '霜凍警告';
+    case 'WMSGNL':
+      return '強烈季候風信號';
+    case 'WTM':
+      return '海嘯警告';
+    default:
+      return name.isNotEmpty ? name : code;
+  }
+}
+
+int hkoWarningSeverity(String code) {
+  switch (code) {
+    case 'WRAINB':
+    case 'TC10':
+      return 100;
+    case 'WRAINR':
+    case 'TC9':
+      return 90;
+    case 'TC8NE':
+    case 'TC8NW':
+    case 'TC8SE':
+    case 'TC8SW':
+      return 80;
+    case 'WRAINA':
+    case 'TC3':
+      return 70;
+    case 'WL':
+    case 'WTM':
+      return 60;
+    case 'WTS':
+    case 'TC1':
+      return 50;
+    default:
+      return 40;
+  }
+}
+
 /// WMO 天氣代碼 -> 中文狀況（Open-Meteo 用呢套代碼）
 String weatherCodeLabel(int code) {
   switch (code) {
@@ -318,6 +417,53 @@ class WeatherService {
       longitude: pos.longitude,
       isFallbackLocation: pos.isFallback,
     );
+  }
+
+
+  /// 攞香港天文台生效中警告（免費、唔使 key）。
+  /// 任何失敗（離線、格式唔啱）都靜靜地回空清單，唔阻首頁。
+  Future<List<HkoWarning>> fetchWarnings() async {
+    try {
+      final response = await _dio.get<dynamic>(
+        'https://data.weather.gov.hk/weatherAPI/opendata/weather.php',
+        queryParameters: {'dataType': 'warnsum', 'lang': 'tc'},
+      );
+      final data = response.data;
+      if (data is String) {
+        if (data.trim().isEmpty) return const [];
+        return parseWarnsum(jsonDecode(data));
+      }
+      return parseWarnsum(data);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// 解析 warnsum 回應（抽出嚟方便測試）。
+  /// 格式：{ "WRAIN": {"name": "...", "code": "WRAINA",
+  /// "actionCode": "ISSUE", "issueTime": "...", "expireTime": "..."}, ... }
+  /// actionCode = CANCEL 嘅唔顯示；冇警告時回 {} 或空。
+  static List<HkoWarning> parseWarnsum(dynamic data) {
+    if (data is! Map) return const [];
+    final warnings = <HkoWarning>[];
+    for (final entry in data.entries) {
+      final value = entry.value;
+      if (value is! Map) continue;
+      final map = Map<String, dynamic>.from(value);
+      final action = (map['actionCode'] as String? ?? '').toUpperCase();
+      if (action == 'CANCEL') continue;
+      final code = (map['code'] as String? ?? '').trim();
+      if (code.isEmpty) continue;
+      warnings.add(HkoWarning(
+        key: entry.key.toString(),
+        name: (map['name'] as String? ?? '').trim(),
+        code: code,
+        issueTime: DateTime.tryParse(map['issueTime'] as String? ?? ''),
+        expireTime: DateTime.tryParse(map['expireTime'] as String? ?? ''),
+      ));
+    }
+    warnings.sort((a, b) => b.severity.compareTo(a.severity));
+    return warnings;
   }
 
   /// 解析 Open-Meteo 回應（抽出嚟方便測試）

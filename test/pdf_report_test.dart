@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,6 +67,32 @@ void main() {
     final r = await PdfService().exportDevices([], fileName: 'empty');
     expect(r.isSuccess, isTrue, reason: '${r.error}');
     expect(await r.data!.length(), greaterThan(0));
+  });
+
+  test('Git LFS pointer 字體（132 bytes）會被拒絕，唔會爆 RangeError', () {
+    // 呢個就係真機錯誤根源：CI 冇拉 LFS，APK 字體係 pointer 檔
+    final pointer = utf8.encode(
+        'version https://git-lfs.github.com/spec/v1\n'
+        'oid sha256:${'a' * 64}\n'
+        'size 7110796\n');
+    expect(pointer.length, 132);
+    expect(PdfService.isValidFontBytes(Uint8List.fromList(pointer)), isFalse);
+    expect(PdfService.isValidFontBytes(Uint8List(132)), isFalse);
+    expect(
+        PdfService.isValidFontBytes(
+            Uint8List.fromList(List.generate(200000, (i) => i % 256))),
+        isFalse);
+  });
+
+  test('真字體檔通過驗證，.gitattributes 唔再將 ttf 交俾 LFS', () {
+    final font = File('assets/fonts/NotoSansTC-Regular.ttf');
+    expect(font.lengthSync(), greaterThan(1000000));
+    expect(PdfService.isValidFontBytes(font.readAsBytesSync()), isTrue);
+    final attrs = File('.gitattributes').readAsStringSync();
+    expect(attrs.contains('assets/**/*.ttf filter=lfs'), isFalse);
+    final workflow = File('.github/workflows/flutter.yml').readAsStringSync();
+    expect(workflow.contains('lfs: true'), isTrue);
+    expect(workflow.contains('Verify font asset'), isTrue);
   });
 
   test('Project 篩選只出該 Project 設備', () {
