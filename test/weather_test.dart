@@ -113,4 +113,55 @@ void main() {
       expect(restored.isFallbackLocation, isFalse);
     });
   });
+
+  group('parseWarnsum 天文台警告', () {
+    test('黃雨+三號風球解析同排序', () {
+      final warnings = WeatherService.parseWarnsum({
+        'WTS': {
+          'name': '雷暴警告',
+          'code': 'WTS',
+          'actionCode': 'ISSUE',
+          'issueTime': '2026-12-16T20:00:00+08:00',
+          'expireTime': '2026-12-16T22:00:00+08:00',
+        },
+        'WRAIN': {
+          'name': '暴雨警告信號',
+          'code': 'WRAINA',
+          'actionCode': 'ISSUE',
+          'issueTime': '2026-12-16T19:00:00+08:00',
+        },
+        'TC': {
+          'name': '熱帶氣旋警告信號',
+          'code': 'TC3',
+          'actionCode': 'ISSUE',
+          'issueTime': '2026-12-16T18:00:00+08:00',
+        },
+      });
+      expect(warnings.length, 3);
+      expect(warnings.first.label, '黃色暴雨警告');
+      expect(warnings.map((w) => w.label),
+          containsAll(['三號強風信號', '雷暴警告']));
+      expect(warnings.first.issueTime, isNotNull);
+    });
+
+    test('黑雨紅雨八號波顯示名', () {
+      expect(hkoWarningLabel('WRAIN', 'WRAINB', '暴雨警告信號'), '黑色暴雨警告');
+      expect(hkoWarningLabel('WRAIN', 'WRAINR', '暴雨警告信號'), '紅色暴雨警告');
+      expect(hkoWarningLabel('TC', 'TC8NE', '熱帶氣旋警告信號'),
+          '八號東北烈風或暴風信號');
+      expect(hkoWarningLabel('TC', 'TC10', '熱帶氣旋警告信號'), '十號颶風信號');
+    });
+
+    test('冇警告/取消/壞格式回空清單', () {
+      expect(WeatherService.parseWarnsum({}), isEmpty);
+      expect(WeatherService.parseWarnsum(null), isEmpty);
+      expect(WeatherService.parseWarnsum('garbage'), isEmpty);
+      expect(
+        WeatherService.parseWarnsum({
+          'WRAIN': {'name': '暴雨警告信號', 'code': 'WRAINA', 'actionCode': 'CANCEL'},
+        }),
+        isEmpty,
+      );
+    });
+  });
 }
