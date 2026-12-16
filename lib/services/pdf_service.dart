@@ -8,6 +8,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:path_provider/path_provider.dart';
 import 'package:intl/intl.dart';
+import 'package:image/image.dart' as img;
 import '../models/device.dart';
 import '../core/result.dart';
 import '../models/device_type.dart';
@@ -347,22 +348,14 @@ class PdfService {
   }
 
   static pw.Widget _buildDeviceImage(Device device) {
-    if (device.photoPath != null && File(device.photoPath!).existsSync()) {
-      try {
-        return pw.Container(
-          color: PdfColors.grey100,
-          child: pw.Center(
-            child: pw.Image(
-              pw.MemoryImage(
-                File(device.photoPath!).readAsBytesSync(),
-              ),
-              fit: pw.BoxFit.contain,
-            ),
-          ),
-        );
-      } catch (e) {
-        return _buildNoImagePlaceholder('圖片載入失敗');
-      }
+    final image = _safeMemoryImage(device.photoPath);
+    if (image != null) {
+      return pw.Container(
+        color: PdfColors.grey100,
+        child: pw.Center(
+          child: pw.Image(image, fit: pw.BoxFit.contain),
+        ),
+      );
     }
     return _buildNoImagePlaceholder('無設備圖片');
   }
@@ -508,16 +501,38 @@ class PdfService {
     }
   }
 
-  /// 安全載入相片：檔案唔見/格式壞都回 null，唔好成份 PDF 失敗。
+  static final Map<String, pw.MemoryImage?> _imageCache = {};
+
+  /// 安全載入相片：先用 image 套件完整解碼、縮放、重新編碼 JPEG，
+  /// 任何截斷/損壞/怪格式都回 null，唔好俾 pdf 套件喺 save 時
+  /// 解析原始 JPEG 爆 RangeError 拖冧成份 PDF。
   static pw.MemoryImage? _safeMemoryImage(String? path) {
     if (path == null || path.isEmpty) return null;
+    if (_imageCache.containsKey(path)) return _imageCache[path];
+    pw.MemoryImage? result;
     try {
       final file = File(path);
-      if (!file.existsSync()) return null;
-      return pw.MemoryImage(file.readAsBytesSync());
+      if (file.existsSync()) {
+        final bytes = file.readAsBytesSync();
+        if (bytes.isNotEmpty) {
+          var decoded = img.decodeImage(bytes);
+          if (decoded != null && decoded.width > 0 && decoded.height > 0) {
+            const maxSide = 800;
+            if (decoded.width > maxSide || decoded.height > maxSide) {
+              decoded = img.copyResize(decoded,
+                  width: decoded.width >= decoded.height ? maxSide : null,
+                  height: decoded.height > decoded.width ? maxSide : null);
+            }
+            final jpeg = img.encodeJpg(decoded, quality: 80);
+            if (jpeg.isNotEmpty) result = pw.MemoryImage(jpeg);
+          }
+        }
+      }
     } catch (_) {
-      return null;
+      result = null;
     }
+    _imageCache[path] = result;
+    return result;
   }
 
   Future<Result<File>> exportDevices(List<Device> devices,

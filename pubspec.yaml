@@ -1,7 +1,7 @@
 name: device_management_new
 description: A new Flutter project.
 publish_to: 'none'
-version: 1.0.4+5
+version: 1.0.5+6
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -42,6 +42,7 @@ dependencies:
   webview_flutter: ^4.8.0
   geolocator: ^14.0.1
   geocoding: ^5.1.0
+  image: ^4.3.0
 
 dev_dependencies:
   flutter_test:

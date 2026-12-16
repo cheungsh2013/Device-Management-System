@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:image/image.dart' as img;
 import 'package:device_management_new/models/device.dart';
 import 'package:device_management_new/models/device_status.dart';
 import 'package:device_management_new/models/device_type.dart';
@@ -41,6 +42,24 @@ void main() {
     final bytes = await File(path!).readAsBytes();
     expect(bytes.length, greaterThan(1000));
     expect(String.fromCharCodes(bytes.take(4)), '%PDF');
+  });
+
+  test('截斷 JPEG 唔會令 PDF 爆 RangeError', () async {
+    final full = img.encodeJpg(img.Image(width: 64, height: 64));
+    for (final len in [10, 50, 132, 135]) {
+      final trunc = File('${dir.path}/trunc$len.jpg')
+        ..writeAsBytesSync(full.sublist(0, len.clamp(0, full.length)));
+      final r = await PdfService()
+          .exportDevices([dev('t$len', 'p1', photo: trunc.path)], fileName: 'trunc$len');
+      expect(r.isSuccess, isTrue, reason: 'len=$len ${r.error}');
+      expect(String.fromCharCodes((await r.data!.readAsBytes()).take(4)), '%PDF');
+    }
+    // 隨機垃圾 bytes 扮 .jpg
+    final junk = File('${dir.path}/junk.jpg')
+      ..writeAsBytesSync(List.generate(500, (i) => (i * 37) % 256));
+    final r = await PdfService()
+        .exportDevices([dev('j', 'p1', photo: junk.path)], fileName: 'junk');
+    expect(r.isSuccess, isTrue, reason: '${r.error}');
   });
 
   test('空 Project PDF 都生成到', () async {
