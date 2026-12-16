@@ -1,8 +1,11 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../models/note.dart';
 import '../services/note_service.dart';
+import '../widgets/note_drawing_page.dart';
 
 class NotesScreen extends StatefulWidget {
   const NotesScreen({super.key});
@@ -82,22 +85,22 @@ class _NotesScreenState extends State<NotesScreen> {
   }
 
   Future<void> _showNoteDialog({Note? note}) async {
-    final result = await showDialog<({String title, String content})>(
-      context: context,
-      builder: (_) => _NoteDialog(note: note),
+    final result = await Navigator.of(context)
+        .push<({String title, String content, List<String> imagePaths})>(
+      MaterialPageRoute(builder: (_) => _NoteEditorPage(note: note)),
     );
     if (result == null || !mounted) return;
     final title = result.title;
     final content = result.content;
-    if (title.isEmpty && content.isEmpty) {
+    if (title.isEmpty && content.isEmpty && result.imagePaths.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('標題同內容唔可以同時空白')),
+        const SnackBar(content: Text('標題、內容同圖片唔可以全部空白')),
       );
       return;
     }
     try {
       if (note == null) {
-        await NoteService.saveNote(content, null, title: title);
+        await NoteService.saveNote(content, null, title: title, imagePaths: result.imagePaths);
       } else {
         await NoteService.updateNote(Note(
           id: note.id,
@@ -105,7 +108,7 @@ class _NotesScreenState extends State<NotesScreen> {
           content: content,
           createdAt: note.createdAt,
           updatedAt: DateTime.now(),
-          imagePath: note.imagePath,
+          imagePaths: result.imagePaths,
         ));
       }
       await _loadNotes();
@@ -123,23 +126,12 @@ class _NotesScreenState extends State<NotesScreen> {
     }
   }
 
-  void _viewImage(String imagePath) {
+  void _viewImages(List<String> imagePaths, int initialIndex) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => Scaffold(
-          appBar: AppBar(
-            title: const Text('查看圖片'),
-          ),
-          body: Center(
-            child: InteractiveViewer(
-              minScale: 0.5,
-              maxScale: 3.0,
-              child: Image.file(
-                File(imagePath),
-                fit: BoxFit.contain,
-              ),
-            ),
-          ),
+        builder: (context) => _NoteImageViewer(
+          imagePaths: imagePaths,
+          initialIndex: initialIndex,
         ),
       ),
     );
@@ -206,54 +198,41 @@ class _NotesScreenState extends State<NotesScreen> {
                     child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (note.imagePath != null)
-                        GestureDetector(
-                          onTap: () => _viewImage(note.imagePath!),
-                          child: Hero(
-                            tag: note.imagePath!,
-                            child: Container(
-                              height: 200,
-                              width: double.infinity,
-                              decoration: BoxDecoration(
-                                borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(4),
-                                ),
-                              ),
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: const BorderRadius.vertical(
-                                      top: Radius.circular(4),
-                                    ),
+                      if (note.imagePaths.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                          child: SizedBox(
+                            height: 96,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: note.imagePaths.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(width: 8),
+                              itemBuilder: (context, i) {
+                                final path = note.imagePaths[i];
+                                return GestureDetector(
+                                  onTap: () =>
+                                      _viewImages(note.imagePaths, i),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
                                     child: Image.file(
-                                      File(note.imagePath!),
+                                      File(path),
+                                      width: 96,
+                                      height: 96,
                                       fit: BoxFit.cover,
-                                    ),
-                                  ),
-                                  Positioned(
-                                    right: 8,
-                                    bottom: 8,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black54,
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: const Text(
-                                        '點擊查看',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 12,
+                                      errorBuilder: (_, __, ___) => Container(
+                                        width: 96,
+                                        height: 96,
+                                        color: Colors.grey[300],
+                                        child: const Icon(
+                                          Icons.broken_image_outlined,
+                                          color: Colors.grey,
                                         ),
                                       ),
                                     ),
                                   ),
-                                ],
-                              ),
+                                );
+                              },
                             ),
                           ),
                         ),
@@ -320,21 +299,97 @@ class _NotesScreenState extends State<NotesScreen> {
   }
 }
 
-/// 筆記編輯對話框：controller 由自己 State 擁有並釋放，
-/// 避免 showDialog 完成後即 dispose 觸發 '_dependents.isEmpty' 紅畫面。
-class _NoteDialog extends StatefulWidget {
+/// 筆記全頁編輯器：標題、大內容區、圖片區、儲存掣。
+/// controller 由自己 State 擁有並釋放，避免紅畫面問題。
+class _NoteEditorPage extends StatefulWidget {
   final Note? note;
-  const _NoteDialog({this.note});
+  const _NoteEditorPage({this.note});
 
   @override
-  State<_NoteDialog> createState() => _NoteDialogState();
+  State<_NoteEditorPage> createState() => _NoteEditorPageState();
 }
 
-class _NoteDialogState extends State<_NoteDialog> {
+class _NoteEditorPageState extends State<_NoteEditorPage> {
   late final _titleController =
       TextEditingController(text: widget.note?.title ?? '');
   late final _contentController =
       TextEditingController(text: widget.note?.content ?? '');
+  late final List<String> _imagePaths = [...?widget.note?.imagePaths];
+
+  /// Images copied into storage during this dialog session; deleted
+  /// again if the user cancels so no orphan files are left.
+  final List<String> _newlyImported = [];
+  bool _picking = false;
+
+  Future<void> _addFromGallery() async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    try {
+      final picked = await ImagePicker().pickMultiImage();
+      for (final file in picked) {
+        final stored = await NoteService.importImage(file.path);
+        _newlyImported.add(stored);
+        if (mounted) setState(() => _imagePaths.add(stored));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('加入圖片失敗：$e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  Future<void> _addFromCamera() async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    try {
+      final picked =
+          await ImagePicker().pickImage(source: ImageSource.camera);
+      if (picked != null) {
+        final stored = await NoteService.importImage(picked.path);
+        _newlyImported.add(stored);
+        if (mounted) setState(() => _imagePaths.add(stored));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('影相失敗：$e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  Future<void> _addDrawing() async {
+    if (_picking) return;
+    final bytes = await Navigator.of(context).push<Uint8List>(
+      MaterialPageRoute(builder: (_) => const NoteDrawingPage()),
+    );
+    if (bytes == null || !mounted) return; // Cancelled: nothing stored.
+    try {
+      final stored = await NoteService.saveDrawingImage(bytes);
+      _newlyImported.add(stored);
+      if (mounted) setState(() => _imagePaths.add(stored));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('加入畫圖失敗：$e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _cancel() async {
+    // Clean up copies made in this session; originals stay untouched.
+    for (final path in _newlyImported) {
+      await NoteService.deleteImageFile(path);
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
 
   @override
   void dispose() {
@@ -345,48 +400,218 @@ class _NoteDialogState extends State<_NoteDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.note == null ? '新增筆記' : '編輯筆記'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _titleController,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                labelText: '標題（可留空）',
-                hintText: '例如：邊間舖頭要跟進',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _contentController,
-              maxLines: 6,
-              minLines: 3,
-              autofocus: widget.note == null,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                labelText: '內容',
-                hintText: '輸入筆記內容',
-              ),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _cancel();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(widget.note == null ? '新增筆記' : '編輯筆記'),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: _cancel,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop((
+                title: _titleController.text.trim(),
+                content: _contentController.text.trim(),
+                imagePaths: List<String>.of(_imagePaths),
+              )),
+              child: const Text('儲存'),
             ),
           ],
         ),
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _titleController,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    labelText: '標題（可留空）',
+                    hintText: '例如：邊間舖頭要跟進',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _contentController,
+                    maxLines: null,
+                    expands: true,
+                    textAlignVertical: TextAlignVertical.top,
+                    autofocus: widget.note == null,
+                    style: const TextStyle(fontSize: 17),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      labelText: '內容',
+                      hintText: '輸入筆記內容',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (_imagePaths.isNotEmpty) ...[
+                  SizedBox(
+                    height: 88,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _imagePaths.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (context, i) => Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.file(
+                              File(_imagePaths[i]),
+                              width: 88,
+                              height: 88,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: 88,
+                                height: 88,
+                                color: Colors.grey[300],
+                                child: const Icon(
+                                  Icons.broken_image_outlined,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 0,
+                            right: 0,
+                            child: GestureDetector(
+                              onTap: () =>
+                                  setState(() => _imagePaths.removeAt(i)),
+                              child: Container(
+                                decoration: const BoxDecoration(
+                                  color: Colors.black54,
+                                  shape: BoxShape.circle,
+                                ),
+                                padding: const EdgeInsets.all(2),
+                                child: const Icon(
+                                  Icons.close,
+                                  size: 16,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _picking ? null : _addFromGallery,
+                        icon: const Icon(Icons.photo_library_outlined),
+                        label: const Text('相簿加圖'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _picking ? null : _addFromCamera,
+                        icon: const Icon(Icons.camera_alt_outlined),
+                        label: const Text('影相'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _picking ? null : _addDrawing,
+                        icon: const Icon(Icons.draw_outlined),
+                        label: const Text('手寫畫圖'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: () => Navigator.of(context).pop((
+                    title: _titleController.text.trim(),
+                    content: _contentController.text.trim(),
+                    imagePaths: List<String>.of(_imagePaths),
+                  )),
+                  icon: const Icon(Icons.save),
+                  label: const Text('儲存筆記'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    textStyle: const TextStyle(fontSize: 17),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+    );
+  }
+}
+
+/// 全屏睇圖：左右滑切換同一筆記嘅圖片，可放大縮小。
+class _NoteImageViewer extends StatefulWidget {
+  final List<String> imagePaths;
+  final int initialIndex;
+  const _NoteImageViewer({required this.imagePaths, this.initialIndex = 0});
+
+  @override
+  State<_NoteImageViewer> createState() => _NoteImageViewerState();
+}
+
+class _NoteImageViewerState extends State<_NoteImageViewer> {
+  late final _pageController =
+      PageController(initialPage: widget.initialIndex);
+  late int _index = widget.initialIndex;
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text('查看圖片 ${_index + 1}/${widget.imagePaths.length}'),
+      ),
+      body: PageView.builder(
+        controller: _pageController,
+        itemCount: widget.imagePaths.length,
+        onPageChanged: (i) => setState(() => _index = i),
+        itemBuilder: (context, i) => Center(
+          child: InteractiveViewer(
+            minScale: 0.5,
+            maxScale: 4.0,
+            child: Image.file(
+              File(widget.imagePaths[i]),
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const Icon(
+                Icons.broken_image_outlined,
+                color: Colors.white54,
+                size: 64,
+              ),
+            ),
+          ),
         ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop((
-            title: _titleController.text.trim(),
-            content: _contentController.text.trim(),
-          )),
-          child: const Text('儲存'),
-        ),
-      ],
+      ),
     );
   }
 }

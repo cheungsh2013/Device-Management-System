@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 import '../models/note.dart';
@@ -114,6 +115,75 @@ class NoteService {
 
   static Future<List<Note>> getNotes() => _loadNotes();
 
+  /// Directory (inside app documents) holding note image copies.
+  static Future<Directory> get _noteImagesDir async {
+    final dir = Directory('${await _localPath}/note_images');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  /// Copies [source] into [targetDir] under a unique name and returns the
+  /// copy. The original (gallery/camera temp file) is left untouched.
+  static Future<File> copyImageFile(File source, Directory targetDir) async {
+    if (!await targetDir.exists()) {
+      await targetDir.create(recursive: true);
+    }
+    final name = source.path.split(Platform.pathSeparator).last;
+    final dot = name.lastIndexOf('.');
+    final ext = dot > 0 ? name.substring(dot) : '.jpg';
+    final target = File(
+      '${targetDir.path}/note_${DateTime.now().microsecondsSinceEpoch}_${_uuid.v4()}$ext',
+    );
+    return source.copy(target.path);
+  }
+
+  /// Copies a picked image into app storage so it survives gallery
+  /// changes; returns the stored path to persist with the note.
+  static Future<String> importImage(String sourcePath) async {
+    final dir = await _noteImagesDir;
+    final copy = await copyImageFile(File(sourcePath), dir);
+    return copy.path;
+  }
+
+  /// Writes [bytes] as a PNG into [targetDir] under a unique name.
+  static Future<File> writeImageBytes(
+    Uint8List bytes,
+    Directory targetDir, {
+    String prefix = 'drawing',
+  }) async {
+    if (!await targetDir.exists()) {
+      await targetDir.create(recursive: true);
+    }
+    final target = File(
+      '${targetDir.path}/${prefix}_${DateTime.now().microsecondsSinceEpoch}_${_uuid.v4()}.png',
+    );
+    await target.writeAsBytes(bytes, flush: true);
+    return target;
+  }
+
+  /// Stores a hand-drawn PNG in the same note image storage as photos,
+  /// so viewing, removal and note-deletion cleanup work identically.
+  static Future<String> saveDrawingImage(Uint8List pngBytes) async {
+    final dir = await _noteImagesDir;
+    final file = await writeImageBytes(pngBytes, dir);
+    return file.path;
+  }
+
+  /// Deletes an image file we copied into note storage. Files outside
+  /// `note_images/` (e.g. legacy OCR paths) are only deleted when
+  /// [force] is set (whole-note deletion, as before).
+  static Future<void> deleteImageFile(String path, {bool force = false}) async {
+    if (!force && !path.contains('/note_images/')) return;
+    try {
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    } catch (e) {
+      print('刪除筆記圖片錯誤: $e');
+    }
+  }
+
   /// Atomic write: temp file + flush + rename, then refresh the backup.
   static Future<void> _writeNotesAtomically(
     List<Note> notes, {
@@ -140,7 +210,12 @@ class NoteService {
     }
   }
 
-  static Future<void> saveNote(String content, String? imagePath, {String title = ''}) {
+  static Future<void> saveNote(
+    String content,
+    String? imagePath, {
+    String title = '',
+    List<String> imagePaths = const [],
+  }) {
     return _synchronized(() async {
       // Throws if the existing file is unrecoverably corrupt, rather than
       // overwriting all existing notes with just this one.
@@ -152,6 +227,7 @@ class NoteService {
         content: content,
         createdAt: now,
         updatedAt: now,
+        imagePaths: imagePaths,
         imagePath: imagePath,
       ));
       await _writeNotesAtomically(notes);
@@ -166,17 +242,9 @@ class NoteService {
         orElse: () => throw Exception('找不到指定的筆記'),
       );
 
-      // 先刪除圖片文件（如果有的話）
-      if (noteToDelete.imagePath != null) {
-        final imageFile = File(noteToDelete.imagePath!);
-        if (await imageFile.exists()) {
-          try {
-            await imageFile.delete();
-          } catch (e) {
-            print('刪除圖片錯誤: $e');
-            // 繼續執行，即使圖片刪除失敗
-          }
-        }
+      // 先刪除所有圖片文件，唔留孤兒檔案。
+      for (final path in noteToDelete.imagePaths) {
+        await deleteImageFile(path, force: true);
       }
 
       notes.removeWhere((note) => note.id == id);
@@ -193,8 +261,16 @@ class NoteService {
       if (index == -1) {
         throw Exception('找不到要更新的筆記');
       }
+      final removedImages = notes[index]
+          .imagePaths
+          .where((path) => !note.imagePaths.contains(path))
+          .toList();
       notes[index] = note;
       await _writeNotesAtomically(notes);
+      // Images removed from the note: clean up our stored copies.
+      for (final path in removedImages) {
+        await deleteImageFile(path);
+      }
     });
   }
 }
