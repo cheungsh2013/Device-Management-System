@@ -508,6 +508,18 @@ class PdfService {
     }
   }
 
+  /// 安全載入相片：檔案唔見/格式壞都回 null，唔好成份 PDF 失敗。
+  static pw.MemoryImage? _safeMemoryImage(String? path) {
+    if (path == null || path.isEmpty) return null;
+    try {
+      final file = File(path);
+      if (!file.existsSync()) return null;
+      return pw.MemoryImage(file.readAsBytesSync());
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Result<File>> exportDevices(List<Device> devices,
       {String theme = '設備清單', String? fileName}) async {
     try {
@@ -540,6 +552,20 @@ class PdfService {
       
       final config = await loadFormConfigurationForExport();
       final columns = buildExportColumns(sortedDevices, config: config);
+      if (sortedDevices.isEmpty) {
+        pdf.addPage(pw.Page(
+          build: (context) => pw.Center(
+            child: pw.Text('此 Project 暫無設備',
+                style: pw.TextStyle(font: ttf, fontSize: 20)),
+          ),
+        ));
+        final output = await getApplicationDocumentsDirectory();
+        final baseName = sanitizeExportFileName(
+            fileName ?? '設備清單_${DateTime.now().millisecondsSinceEpoch}');
+        final file = File('${output.path}/$baseName.pdf');
+        await file.writeAsBytes(await pdf.save());
+        return Result.success(file);
+      }
 
       // 添加設備列表頁（MultiPage，設備多都唔會爆頁失敗）
       pdf.addPage(
@@ -595,6 +621,19 @@ class PdfService {
                                 ),
                               ),
                             )
+                          else if (column.key == 'photo')
+                            pw.Padding(
+                              padding: const pw.EdgeInsets.all(4),
+                              child: _safeMemoryImage(device.photoPath) == null
+                                  ? pw.Text('',
+                                      style: pw.TextStyle(font: ttf, fontSize: 10))
+                                  : pw.Image(
+                                      _safeMemoryImage(device.photoPath)!,
+                                      width: 56,
+                                      height: 56,
+                                      fit: pw.BoxFit.cover,
+                                    ),
+                            )
                           else
                             _buildContentCell(
                               deviceColumnValue(device, column),
@@ -614,8 +653,8 @@ class PdfService {
       // 為每個設備創建詳情頁（使用已排序的設備列表）
       for (final device in sortedDevices) {  // 使用 sortedDevices 而不是 devices
         pdf.addPage(
-          pw.Page(
-            build: (context) => pw.Column(
+          pw.MultiPage(
+            build: (context) => [pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 // 設備名稱和狀態
@@ -649,29 +688,22 @@ class PdfService {
                 pw.SizedBox(height: 20),
                 
                 // 設備圖片和資料分成上下兩部分
-                pw.Expanded(
-                  child: pw.Column(
+                pw.Column(
                     children: [
-                      // 上半部分：設備圖片
-                      pw.Expanded(
-                        flex: 1,
+                      pw.SizedBox(
+                        height: 260,
                         child: pw.Center(
-                          child: device.photoPath != null && File(device.photoPath!).existsSync()
+                          child: _safeMemoryImage(device.photoPath) != null
                               ? pw.Image(
-                                  pw.MemoryImage(File(device.photoPath!).readAsBytesSync()),
+                                  _safeMemoryImage(device.photoPath)!,
                                   fit: pw.BoxFit.contain,
                                 )
-                              : pw.Icon(
-                                  pw.IconData(0xe1b1),
-                                  size: 100,
-                                ),
+                              : pw.Text('無設備圖片',
+                                  style: pw.TextStyle(font: ttf, fontSize: 16)),
                         ),
                       ),
                       
-                      // 下半部分：設備資料
-                      pw.Expanded(
-                        flex: 1,
-                        child: pw.Container(
+                      pw.Container(
                           padding: const pw.EdgeInsets.all(20),
                           decoration: pw.BoxDecoration(
                             color: PdfColor.fromHex('#F5F5F5'),
@@ -683,24 +715,26 @@ class PdfService {
                               for (final column in columns)
                                 _buildInfoRow(
                                   column.header,
-                                  deviceColumnValue(device, column),
+                                  column.key == 'photo'
+                                      ? (_safeMemoryImage(device.photoPath) == null
+                                          ? '無'
+                                          : '見上圖')
+                                      : deviceColumnValue(device, column),
                                   ttf,
                                 ),
                             ],
                           ),
                         ),
-                      ),
                     ],
                   ),
-                ),
               ],
-            ),
+            )],
           ),
         );
       }
-      
+
       // 保存 PDF 文件
-      final output = await getTemporaryDirectory();
+      final output = await getApplicationDocumentsDirectory();
       final baseName = sanitizeExportFileName(
           fileName ?? '設備清單_${DateTime.now().millisecondsSinceEpoch}');
       final file = File('${output.path}/$baseName.pdf');

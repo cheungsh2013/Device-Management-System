@@ -21,10 +21,10 @@ class ReportService {
     required ReportFormat format,
     bool shareAfterExport = false,
     BuildContext? context,
+    String? fileName,
   }) async {
     if (devices.isEmpty) {
-      print('沒有設備數據，無法生成報告');
-      return null;
+      throw Exception('此 Project 暫無設備，未能生成報告');
     }
     
     try {
@@ -36,7 +36,7 @@ class ReportService {
       // 根據格式選擇不同的導出服務
       if (format == ReportFormat.pdf) {
         formatName = 'PDF';
-        final result = await PdfService().exportDevices(devices);
+        final result = await PdfService().exportDevices(devices, fileName: fileName);
         if (!result.isSuccess) {
           print('PDF導出失敗: ${result.error}');
           throw Exception(result.error);
@@ -45,7 +45,7 @@ class ReportService {
         print('PDF報告已生成: $filePath');
       } else {
         formatName = 'HTML';
-        filePath = await HtmlReportService.exportDevicesToHtml(devices);
+        filePath = await HtmlReportService.exportDevicesToHtml(devices, fileName: fileName);
         print('HTML報告已生成: $filePath');
       }
       
@@ -62,13 +62,9 @@ class ReportService {
       
       return filePath;
     } catch (e) {
+      // 唔好吞咗真錯誤回 null，否則畫面只會顯示「返回路徑為空」
       print('導出報告過程中發生錯誤: $e');
-      if (context != null && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('導出報告失敗: $e')),
-        );
-      }
-      return null;
+      rethrow;
     }
   }
   

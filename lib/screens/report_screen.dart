@@ -7,7 +7,10 @@ import 'package:flutter_pdfview/flutter_pdfview.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/device.dart';
+import '../models/project.dart';
+import '../services/project_service.dart';
 import '../services/report_service.dart';
+import '../widgets/text_input_dialog.dart';
 
 class ReportScreen extends ConsumerStatefulWidget {
   final List<Device> devices;
@@ -28,6 +31,19 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   late WebViewController _webViewController;
   String _error = '';
   String _htmlContent = '';
+  List<Project> _projects = [];
+  String? _selectedProjectId;
+
+  List<Device> get _scopedDevices => _selectedProjectId == null
+      ? widget.devices
+      : ProjectService.scopeDevices(widget.devices, _selectedProjectId!);
+
+  Project? get _selectedProject {
+    for (final project in _projects) {
+      if (project.id == _selectedProjectId) return project;
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -60,11 +76,25 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
         ),
       );
 
-    if (widget.devices.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _generateReport();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadProjects());
+  }
+
+  Future<void> _loadProjects() async {
+    try {
+      final projects = await ProjectService().ensureMigrated();
+      if (!mounted) return;
+      setState(() {
+        _projects = projects;
+        // 預設揀第一個有設備嘅 Project，冇就第一個
+        _selectedProjectId = projects
+            .where((p) => ProjectService.scopeDevices(widget.devices, p.id).isNotEmpty)
+            .map((p) => p.id)
+            .firstOrNull ?? projects.firstOrNull?.id;
       });
+    } catch (_) {
+      // 攞唔到 Project 就照用全部設備，唔好阻住報告
     }
+    _generateReport();
   }
 
   Future<void> _generateReport() async {
@@ -76,15 +106,25 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       _htmlContent = '';
     });
 
+    if (_scopedDevices.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _error = '';
+        _reportPath = null;
+      });
+      return;
+    }
     try {
       print('開始生成報告，格式: $_selectedFormat');
       final path = await ReportService.exportDevicesReport(
-        devices: widget.devices,
+        devices: _scopedDevices,
         format: _selectedFormat,
+        fileName: _selectedProject?.name,
       );
 
       if (path == null) {
-        throw Exception('報告生成失敗，返回路徑為空');
+        throw Exception('報告生成失敗');
       }
 
       print('報告生成完成，路徑: $path');
@@ -194,6 +234,37 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text(
+                      'Project',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      value: _selectedProjectId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        hintText: '選擇 Project',
+                      ),
+                      items: [
+                        for (final project in _projects)
+                          DropdownMenuItem(
+                            value: project.id,
+                            child: Text(
+                              '${project.name}（${ProjectService.scopeDevices(widget.devices, project.id).length} 部設備）',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: _isLoading
+                          ? null
+                          : (id) {
+                              if (id == null) return;
+                              setState(() => _selectedProjectId = id);
+                              _generateReport();
+                            },
+                    ),
+                    const SizedBox(height: 16),
                     Text(
                       '報告格式',
                       style: Theme.of(context).textTheme.titleMedium,
@@ -328,7 +399,9 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       );
     }
 
-    // 空白預覽
+    if (_scopedDevices.isEmpty) {
+      return const Center(child: Text('此 Project 暫無設備'));
+    }
     return const Center(
       child: Text('尚未生成報告或報告生成中'),
     );
@@ -338,13 +411,24 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   void _shareReport() async {
     if (_reportPath == null || !mounted) return;
 
+    final ext = _selectedFormat == ReportFormat.pdf ? '.pdf' : '.html';
+    final fileName = await showTextInputDialog(
+      context,
+      title: '匯出檔案名稱',
+      label: '檔案名',
+      initial: _selectedProject?.name ?? '設備清單',
+      suffixText: ext,
+      emptyMessage: '請輸入檔案名',
+    );
+    if (fileName == null || !mounted) return;
     try {
       print('準備分享報告: $_reportPath');
       await ReportService.exportDevicesReport(
-        devices: widget.devices,
+        devices: _scopedDevices,
         format: _selectedFormat,
         shareAfterExport: true,
         context: context,
+        fileName: fileName,
       );
     } catch (e) {
       print('分享報告時出錯: $e');
