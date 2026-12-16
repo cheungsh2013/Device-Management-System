@@ -15,6 +15,7 @@ import 'package:uuid/uuid.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../adapters/hive_adapters.dart';
 import '../providers/form_config_provider.dart';
+import '../services/dropdown_options.dart';
 import '../models/custom_field.dart';
 import '../models/device_type.dart';
 import '../models/device_status.dart';
@@ -36,6 +37,8 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
 
   DeviceType _selectedType = DeviceType.other;
   DeviceStatus _selectedStatus = DeviceStatus.active;
+  String _selectedTypeLabel = '其他';
+  String _selectedStatusLabel = '使用中';
   bool _isLoading = false;
   File? _photoFile;
 
@@ -379,9 +382,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
 
         // 處理下拉選單
         default:
-          if (field.id.startsWith('dropdown_') &&
-              field.options != null &&
-              field.options!.isNotEmpty) {
+          if (field.type == FormFieldType.dropdown) {
             fields.add(_buildDropdownField(field));
           } else if (field.type == FormFieldType.scanner) {
             fields.add(_buildScannerField(field));
@@ -488,11 +489,39 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
   }
 
   // 設備類型字段
-  Widget _buildDeviceTypeField(FormFieldConfig field) {
+
+  // 內置下拉（設備類型/狀態）：選項跟表單設置，舊值唔喺選項入面都保留顯示
+  Widget _buildBuiltinDropdown(
+    FormFieldConfig field, {
+    required String current,
+    required ValueChanged<String> onChanged,
+  }) {
+    final options = optionsWithCurrent(effectiveDropdownOptions(field), current);
     return _buildFormField(
       field.name,
-      _buildTypeDropdown(),
+      DropdownButtonFormField<String>(
+        value: current.isEmpty ? null : current,
+        decoration: InputDecoration(
+          labelText: field.name + (field.isRequired ? ' *' : ''),
+          border: const OutlineInputBorder(),
+        ),
+        items: options
+            .map((o) => DropdownMenuItem<String>(value: o, child: Text(o)))
+            .toList(),
+        onChanged: (v) {
+          if (v != null) setState(() => onChanged(v));
+        },
+        validator: (v) => field.isRequired && (v == null || v.isEmpty)
+            ? '請選擇${field.name}'
+            : null,
+      ),
     );
+  }
+
+  Widget _buildDeviceTypeField(FormFieldConfig field) {
+    return _buildBuiltinDropdown(field,
+        current: _selectedTypeLabel,
+        onChanged: (v) => _selectedTypeLabel = v);
   }
 
   Widget _buildTypeDropdown() {
@@ -586,10 +615,9 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
       print('構建設備狀態下拉選單...');
     }
 
-    return _buildFormField(
-      field.name,
-      _buildStatusDropdown(),
-    );
+    return _buildBuiltinDropdown(field,
+        current: _selectedStatusLabel,
+        onChanged: (v) => _selectedStatusLabel = v);
   }
 
   Widget _buildStatusDropdown() {
@@ -772,6 +800,8 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
     _dropdownValues.forEach((key, value) {
       if (value != null && value.isNotEmpty) result[key] = value;
     });
+    result['deviceType'] = _selectedTypeLabel;
+    result['deviceStatus'] = _selectedStatusLabel;
     return result;
   }
 
@@ -837,8 +867,8 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
           name: _nameController.text.trim(),
           deviceModel: _modelController.text.trim(),
           serialNumber: _serialNumberController.text.trim(),
-          type: _selectedType,
-          status: _selectedStatus,
+          type: deviceTypeForLabel(_selectedTypeLabel) ?? _selectedType,
+          status: deviceStatusForLabel(_selectedStatusLabel) ?? _selectedStatus,
           photoPath: _photoFile?.path,
           dynamicFields: _collectDynamicFields(),
           projectId: widget.projectId,
@@ -889,14 +919,14 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
     return _buildFormField(
       field.name,
       DropdownButtonFormField<String>(
-        value: (field.options?.contains(_dropdownValues[field.id]) ?? false)
+        value: (_dropdownValues[field.id]?.isNotEmpty ?? false)
             ? _dropdownValues[field.id]
             : null,
         decoration: InputDecoration(
           labelText: field.name + (field.isRequired ? ' *' : ''),
           border: const OutlineInputBorder(),
         ),
-        items: field.options?.map((option) {
+        items: optionsWithCurrent(effectiveDropdownOptions(field), _dropdownValues[field.id]).map((option) {
           return DropdownMenuItem<String>(
             value: option,
             child: Text(option),

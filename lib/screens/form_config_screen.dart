@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/form_field_config.dart';
+import '../services/dropdown_options.dart';
 import '../services/form_config_service.dart';
 import '../widgets/text_input_dialog.dart';
 
@@ -192,7 +193,7 @@ class _FormConfigScreenState extends ConsumerState<FormConfigScreen> {
 
   Future<void> _editField(int index) async {
     final field = _fields![index];
-    final result = await showDialog<({String name, bool isRequired})>(
+    final result = await showDialog<({String name, bool isRequired, List<String>? options})>(
       context: context,
       builder: (_) => _EditFieldDialog(field: field),
     );
@@ -282,10 +283,9 @@ class _FormConfigScreenState extends ConsumerState<FormConfigScreen> {
                               '${field.isRequired ? "必填" : "選填"} • '
                               '${field.isVisible ? "顯示" : "隱藏"}',
                             ),
-                            if (field.type == FormFieldType.dropdown &&
-                                field.options != null)
+                            if (isDropdownField(field))
                               Text(
-                                '選項: ${field.options!.join(", ")}',
+                                '選項: ${effectiveDropdownOptions(field).join(", ")}',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                           ],
@@ -402,6 +402,7 @@ class _AddFieldDialogState extends State<_AddFieldDialog> {
 }
 
 /// 編輯字段對話框：同上，controller 由自己 State 釋放。
+/// 下拉欄位（包括設備類型/設備狀態）顯示現有選項，可新增/改名/刪除。
 class _EditFieldDialog extends StatefulWidget {
   final FormFieldConfig field;
   const _EditFieldDialog({required this.field});
@@ -413,55 +414,117 @@ class _EditFieldDialog extends StatefulWidget {
 class _EditFieldDialogState extends State<_EditFieldDialog> {
   late final _nameController = TextEditingController(text: widget.field.name);
   late bool _isRequired = widget.field.isRequired;
+  late final List<TextEditingController> _optionControllers = [
+    for (final o in effectiveDropdownOptions(widget.field))
+      TextEditingController(text: o),
+  ];
+
+  bool get _isDropdown => isDropdownField(widget.field);
 
   @override
   void dispose() {
     _nameController.dispose();
+    for (final c in _optionControllers) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  void _confirm() {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('請輸入字段名稱')),
+      );
+      return;
+    }
+    List<String>? options;
+    if (_isDropdown) {
+      options = [];
+      for (final c in _optionControllers) {
+        final v = c.text.trim();
+        if (v.isNotEmpty && !options.contains(v)) options.add(v);
+      }
+      if (options.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('請至少保留一個選項')),
+        );
+        return;
+      }
+    }
+    Navigator.pop(
+        context, (name: name, isRequired: _isRequired, options: options));
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('編輯字段'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _nameController,
-            decoration: const InputDecoration(labelText: '字段名稱'),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Checkbox(
-                value: _isRequired,
-                onChanged: (value) =>
-                    setState(() => _isRequired = value ?? false),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _nameController,
+              decoration: const InputDecoration(labelText: '字段名稱'),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Checkbox(
+                  value: _isRequired,
+                  onChanged: (value) =>
+                      setState(() => _isRequired = value ?? false),
+                ),
+                const Text('必填'),
+              ],
+            ),
+            if (_isDropdown) ...[
+              const SizedBox(height: 8),
+              const Text('下拉選項',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              for (var i = 0; i < _optionControllers.length; i++)
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _optionControllers[i],
+                        decoration: InputDecoration(
+                          labelText: '選項 ${i + 1}',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      tooltip: '刪除選項',
+                      onPressed: () {
+                        final removed = _optionControllers.removeAt(i);
+                        setState(() {});
+                        WidgetsBinding.instance.addPostFrameCallback(
+                            (_) => removed.dispose());
+                      },
+                    ),
+                  ],
+                ),
+              TextButton.icon(
+                onPressed: () => setState(
+                    () => _optionControllers.add(TextEditingController())),
+                icon: const Icon(Icons.add),
+                label: const Text('新增選項'),
               ),
-              const Text('必填'),
             ],
-          ),
-        ],
+          ],
+        ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('取消'),
         ),
-        TextButton(
-          onPressed: () {
-            final name = _nameController.text.trim();
-            if (name.isEmpty) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('請輸入字段名稱')),
-              );
-              return;
-            }
-            Navigator.pop(context, (name: name, isRequired: _isRequired));
-          },
-          child: const Text('確定'),
-        ),
+        TextButton(onPressed: _confirm, child: const Text('確定')),
       ],
     );
   }

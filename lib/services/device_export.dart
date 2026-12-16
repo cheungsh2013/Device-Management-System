@@ -65,9 +65,11 @@ String deviceColumnValue(Device device, ExportColumn column) {
     case 'serialNumber':
       return device.serialNumber;
     case 'deviceType':
-      return deviceTypeLabel(device.type);
+      return device.dynamicFields?['deviceType'] ??
+          deviceTypeLabel(device.type);
     case 'deviceStatus':
-      return deviceStatusLabel(device.status);
+      return device.dynamicFields?['deviceStatus'] ??
+          deviceStatusLabel(device.status);
     case 'photo':
       return device.photoPath ?? '';
     case 'createdAt':
@@ -244,6 +246,10 @@ Device? deviceFromImportRow(
   final dynamicFields = <String, String>{
     for (final e in values.entries)
       if (!coreFieldIds.contains(e.key)) e.key: e.value,
+    // 自訂下拉選項值要原樣保留，唔好俾 enum 解析食走
+    if (values['deviceType'] != null) 'deviceType': values['deviceType']!,
+    if (values['deviceStatus'] != null)
+      'deviceStatus': values['deviceStatus']!,
   };
 
   DateTime? parseDate(String? v) =>

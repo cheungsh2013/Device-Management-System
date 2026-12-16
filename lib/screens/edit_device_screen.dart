@@ -15,6 +15,7 @@ import 'package:uuid/uuid.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../adapters/hive_adapters.dart';
 import '../providers/form_config_provider.dart';
+import '../services/dropdown_options.dart';
 import '../models/custom_field.dart';
 import '../models/device_type.dart';
 import '../models/device_status.dart';
@@ -41,6 +42,8 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
 
   DeviceType _selectedType = DeviceType.other;
   DeviceStatus _selectedStatus = DeviceStatus.active;
+  String _selectedTypeLabel = '其他';
+  String _selectedStatusLabel = '使用中';
   bool _isLoading = false;
   bool _isInitializing = true; // 添加初始化標誌
   File? _photoFile;
@@ -109,6 +112,10 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
           _serialNumberController.text = device.serialNumber;
           _selectedType = device.type;
           _selectedStatus = device.status;
+          _selectedTypeLabel = device.dynamicFields?['deviceType'] ??
+              deviceTypeOptionLabel(device.type);
+          _selectedStatusLabel = device.dynamicFields?['deviceStatus'] ??
+              deviceStatusOptionLabel(device.status);
 
           if (device.photoPath != null && device.photoPath!.isNotEmpty) {
             _photoFile = File(device.photoPath!);
@@ -167,6 +174,8 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
     _dropdownValues.forEach((key, value) {
       if (value != null && value.isNotEmpty) result[key] = value;
     });
+    result['deviceType'] = _selectedTypeLabel;
+    result['deviceStatus'] = _selectedStatusLabel;
     return result;
   }
 
@@ -203,8 +212,8 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
           name: _nameController.text.trim(),
           deviceModel: _modelController.text.trim(),
           serialNumber: _serialNumberController.text.trim(),
-          type: _selectedType,
-          status: _selectedStatus,
+          type: deviceTypeForLabel(_selectedTypeLabel) ?? _selectedType,
+          status: deviceStatusForLabel(_selectedStatusLabel) ?? _selectedStatus,
           // 位置欄位已移除：保留舊資料唔顯示、唔匯出
           buildingName: widget.device.buildingName,
           floor: widget.device.floor,
@@ -551,11 +560,39 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
     );
   }
 
-  Widget _buildDeviceTypeField(FormFieldConfig field) {
+
+  // 內置下拉（設備類型/狀態）：選項跟表單設置，舊值唔喺選項入面都保留顯示
+  Widget _buildBuiltinDropdown(
+    FormFieldConfig field, {
+    required String current,
+    required ValueChanged<String> onChanged,
+  }) {
+    final options = optionsWithCurrent(effectiveDropdownOptions(field), current);
     return _buildFormField(
       field.name,
-      _buildTypeDropdown(),
+      DropdownButtonFormField<String>(
+        value: current.isEmpty ? null : current,
+        decoration: InputDecoration(
+          labelText: field.name + (field.isRequired ? ' *' : ''),
+          border: const OutlineInputBorder(),
+        ),
+        items: options
+            .map((o) => DropdownMenuItem<String>(value: o, child: Text(o)))
+            .toList(),
+        onChanged: (v) {
+          if (v != null) setState(() => onChanged(v));
+        },
+        validator: (v) => field.isRequired && (v == null || v.isEmpty)
+            ? '請選擇${field.name}'
+            : null,
+      ),
     );
+  }
+
+  Widget _buildDeviceTypeField(FormFieldConfig field) {
+    return _buildBuiltinDropdown(field,
+        current: _selectedTypeLabel,
+        onChanged: (v) => _selectedTypeLabel = v);
   }
 
   Widget _buildTypeDropdown() {
@@ -654,95 +691,9 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
   }
 
   Widget _buildDeviceStatusField(FormFieldConfig field) {
-    return _buildFormField(
-      field.name,
-      DropdownButtonFormField<DeviceStatus>(
-        value: _selectedStatus,
-        decoration: const InputDecoration(
-          labelText: '設備狀態',
-          border: OutlineInputBorder(),
-        ),
-        items: _statusOptions.map((status) {
-          // 根據狀態設置顏色
-          Color backgroundColor;
-          Color iconColor;
-          IconData iconData;
-
-          switch (status) {
-            case DeviceStatus.active:
-              backgroundColor = Colors.green.withOpacity(0.1);
-              iconColor = Colors.green;
-              iconData = Icons.check_circle;
-              break;
-            case DeviceStatus.keepByBu:
-              backgroundColor = Colors.purple.withOpacity(0.1);
-              iconColor = Colors.purple;
-              iconData = Icons.business;
-              break;
-            case DeviceStatus.collectByIt:
-              backgroundColor = Colors.blue.withOpacity(0.1);
-              iconColor = Colors.blue;
-              iconData = Icons.computer;
-              break;
-            case DeviceStatus.writeOff:
-              backgroundColor = Colors.red.withOpacity(0.1);
-              iconColor = Colors.red;
-              iconData = Icons.delete_forever;
-              break;
-            case DeviceStatus.returnToWarehouse:
-              backgroundColor = Colors.orange.withOpacity(0.1);
-              iconColor = Colors.orange;
-              iconData = Icons.warehouse;
-              break;
-            case DeviceStatus.maintenance:
-              backgroundColor = Colors.amber.withOpacity(0.1);
-              iconColor = Colors.amber;
-              iconData = Icons.build;
-              break;
-            case DeviceStatus.inactive:
-              backgroundColor = Colors.grey.withOpacity(0.1);
-              iconColor = Colors.grey;
-              iconData = Icons.pause_circle;
-              break;
-          }
-
-          return DropdownMenuItem<DeviceStatus>(
-            value: status,
-            child: Container(
-              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: backgroundColor,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(iconData, color: iconColor, size: 20),
-                  SizedBox(width: 8),
-                  Text(
-                    _getStatusLabel(status),
-                    style: TextStyle(
-                        color: iconColor, fontWeight: FontWeight.w500),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }).toList(),
-        onChanged: (value) {
-          if (value != null) {
-            setState(() {
-              _selectedStatus = value;
-            });
-          }
-        },
-        validator: (value) {
-          if (value == null) {
-            return '請選擇設備狀態';
-          }
-          return null;
-        },
-      ),
-    );
+    return _buildBuiltinDropdown(field,
+        current: _selectedStatusLabel,
+        onChanged: (v) => _selectedStatusLabel = v);
   }
 
   Widget _buildPhotoField(FormFieldConfig field) {
@@ -1008,14 +959,14 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
     return _buildFormField(
       field.name,
       DropdownButtonFormField<String>(
-        value: (field.options?.contains(_dropdownValues[field.id]) ?? false)
+        value: (_dropdownValues[field.id]?.isNotEmpty ?? false)
             ? _dropdownValues[field.id]
             : null,
         decoration: InputDecoration(
           labelText: field.name + (field.isRequired ? ' *' : ''),
           border: const OutlineInputBorder(),
         ),
-        items: field.options?.map((option) {
+        items: optionsWithCurrent(effectiveDropdownOptions(field), _dropdownValues[field.id]).map((option) {
           return DropdownMenuItem<String>(
             value: option,
             child: Text(option),
