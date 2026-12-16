@@ -1,7 +1,6 @@
 name: Temp overlay v104
 on:
-  push:
-    paths: ['.github/workflows/temp-overlay-v104.yml']
+  workflow_dispatch:
 permissions:
   contents: write
   actions: write
