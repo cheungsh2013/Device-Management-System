@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/form_field_config.dart';
 import '../services/dropdown_options.dart';
+import '../widgets/device_option_visuals.dart';
 import '../services/form_config_service.dart';
 import '../widgets/text_input_dialog.dart';
 
@@ -460,16 +461,25 @@ class _EditFieldDialogState extends State<_EditFieldDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('編輯字段'),
-      content: SingleChildScrollView(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             TextField(
               controller: _nameController,
-              decoration: const InputDecoration(labelText: '字段名稱'),
+              decoration: const InputDecoration(
+                labelText: '字段名稱',
+                border: OutlineInputBorder(),
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+              ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Checkbox(
@@ -481,19 +491,38 @@ class _EditFieldDialogState extends State<_EditFieldDialog> {
               ],
             ),
             if (_isDropdown) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 16),
               const Text('下拉選項',
                   style: TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
+              const SizedBox(height: 16),
               for (var i = 0; i < _optionControllers.length; i++)
-                Row(
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(
                   children: [
+                    Builder(builder: (context) {
+                      final v = optionVisual(
+                          widget.field.id, _optionControllers[i].text);
+                      return Container(
+                        width: 36,
+                        height: 36,
+                        margin: const EdgeInsets.only(right: 10),
+                        decoration: BoxDecoration(
+                          color: v.color.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(v.icon, color: v.color, size: 20),
+                      );
+                    }),
                     Expanded(
                       child: TextField(
                         controller: _optionControllers[i],
+                        onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           labelText: '選項 ${i + 1}',
-                          isDense: true,
+                          border: const OutlineInputBorder(),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 14),
                         ),
                       ),
                     ),
@@ -508,6 +537,7 @@ class _EditFieldDialogState extends State<_EditFieldDialog> {
                       },
                     ),
                   ],
+                  ),
                 ),
               TextButton.icon(
                 onPressed: () => setState(
@@ -517,6 +547,7 @@ class _EditFieldDialogState extends State<_EditFieldDialog> {
               ),
             ],
           ],
+        ),
         ),
       ),
       actions: [

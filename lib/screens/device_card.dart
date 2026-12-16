@@ -5,12 +5,21 @@ import 'package:flutter/cupertino.dart';
 import '../models/device.dart';
 import '../models/device_type.dart';
 import '../models/device_status.dart';
+import '../services/dropdown_options.dart';
+import '../widgets/device_option_visuals.dart';
 
 class DeviceCard extends StatelessWidget {
   final Device device;
   final VoidCallback onTap;
 
   const DeviceCard({super.key, required this.device, required this.onTap});
+
+  // 自訂類型/狀態值（dynamicFields）優先，冇先用 enum 預設標籤
+  String get _typeLabel =>
+      device.dynamicFields?['deviceType'] ?? deviceTypeOptionLabel(device.type);
+  String get _statusLabel =>
+      device.dynamicFields?['deviceStatus'] ??
+      deviceStatusOptionLabel(device.status);
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +49,7 @@ class DeviceCard extends StatelessWidget {
                       height: 48,
                       decoration: BoxDecoration(
                         color:
-                            _getTypeColor(device.type).withValues(alpha: 0.1),
+                            cardTypeVisual(_typeLabel).color.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: _buildPhotoOrIcon(),
@@ -48,10 +57,10 @@ class DeviceCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     // 設備類型標籤
                     Text(
-                      _getTypeLabel(device.type),
+                      _typeLabel,
                       style: TextStyle(
                         fontSize: 11,
-                        color: _getTypeColor(device.type),
+                        color: cardTypeVisual(_typeLabel).color,
                         fontWeight: FontWeight.w500,
                       ),
                       textAlign: TextAlign.center,
@@ -133,7 +142,7 @@ class DeviceCard extends StatelessWidget {
                 children: [
                   Transform.translate(
                     offset: const Offset(0, -14), // 向上偏移14個單位
-                    child: _buildStatusLabel(device.status),
+                    child: DeviceStatusChip(label: _statusLabel),
                   ),
                   const SizedBox(height: 12),
                   Icon(
@@ -173,13 +182,10 @@ class DeviceCard extends StatelessWidget {
   }
 
   Widget _buildTypeIcon() {
-    final icon = Icon(
-      _getTypeIcon(device.type),
-      color: _getTypeColor(device.type),
-      size: 26,
-    );
+    final v = cardTypeVisual(_typeLabel);
+    final icon = Icon(v.icon, color: v.color, size: 26);
     return Center(
-      child: device.type == DeviceType.octopus
+      child: _typeLabel.trim() == '八達通機'
           ? Transform.rotate(
               angle: -10 * 3.14159 / 180, // 負10度，轉換為弧度
               child: icon,
@@ -188,121 +194,4 @@ class DeviceCard extends StatelessWidget {
     );
   }
 
-  IconData _getTypeIcon(DeviceType type) {
-    switch (type) {
-      case DeviceType.computer:
-        return Icons.computer;
-      case DeviceType.printer:
-        return Icons.print;
-      case DeviceType.network:
-        return Icons.router;
-      case DeviceType.pos:
-        return Icons.point_of_sale;
-      case DeviceType.creditCard:
-        return Icons.credit_card;
-      case DeviceType.octopus:
-        return Icons.all_inclusive;
-      case DeviceType.other:
-        return Icons.devices_other;
-    }
-  }
-
-  Color _getTypeColor(DeviceType type) {
-    switch (type) {
-      case DeviceType.computer:
-        return Colors.blue;
-      case DeviceType.printer:
-        return Colors.purple;
-      case DeviceType.network:
-        return Colors.teal;
-      case DeviceType.pos:
-        return Colors.green;
-      case DeviceType.creditCard:
-        return Colors.indigo;
-      case DeviceType.octopus:
-        return Colors.amber;
-      case DeviceType.other:
-        return Colors.orange;
-    }
-  }
-
-  String _getTypeLabel(DeviceType type) {
-    switch (type) {
-      case DeviceType.computer:
-        return '電腦';
-      case DeviceType.printer:
-        return '打印機';
-      case DeviceType.network:
-        return '網絡設備';
-      case DeviceType.pos:
-        return '收銀機';
-      case DeviceType.creditCard:
-        return '信用咭機';
-      case DeviceType.octopus:
-        return '八達通機';
-      case DeviceType.other:
-        return '其他';
-    }
-  }
-
-  Widget _buildStatusLabel(DeviceStatus status) {
-    Color bgColor;
-    Color textColor;
-    String label;
-
-    switch (status) {
-      case DeviceStatus.active:
-        bgColor = const Color(0xFFE1F5EC);
-        textColor = const Color(0xFF34C759);
-        label = '使用中';
-        break;
-      case DeviceStatus.keepByBu:
-        bgColor = const Color(0xFFF2E5FF);
-        textColor = const Color(0xFF6C00F0);
-        label = 'Keep By BU';
-        break;
-      case DeviceStatus.collectByIt:
-        bgColor = const Color(0xFFE5FFF0);
-        textColor = const Color(0xFF00B347);
-        label = 'Collect By IT';
-        break;
-      case DeviceStatus.writeOff:
-        bgColor = const Color(0xFFFFE5E5);
-        textColor = const Color(0xFFFF3333);
-        label = 'Write-Off';
-        break;
-      case DeviceStatus.returnToWarehouse:
-        bgColor = const Color(0xFFE5F2FF);
-        textColor = const Color(0xFF007AFF);
-        label = 'Return to warehouse';
-        break;
-      case DeviceStatus.maintenance:
-        bgColor = const Color(0xFFFFF9E5);
-        textColor = const Color(0xFFFF9500);
-        label = '維修中';
-        break;
-      case DeviceStatus.inactive:
-        bgColor = const Color(0xFFFFEBEB);
-        textColor = const Color(0xFFFF3B30);
-        label = '未使用';
-        break;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-          color: textColor,
-          height: 1.0,
-        ),
-      ),
-    );
-  }
 }

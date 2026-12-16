@@ -16,6 +16,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../adapters/hive_adapters.dart';
 import '../providers/form_config_provider.dart';
 import '../services/dropdown_options.dart';
+import '../widgets/device_option_visuals.dart';
 import '../models/custom_field.dart';
 import '../models/device_type.dart';
 import '../models/device_status.dart';
@@ -576,9 +577,10 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
           labelText: field.name + (field.isRequired ? ' *' : ''),
           border: const OutlineInputBorder(),
         ),
-        items: options
-            .map((o) => DropdownMenuItem<String>(value: o, child: Text(o)))
-            .toList(),
+        isExpanded: true,
+        items: deviceOptionItems(field.id, options),
+        selectedItemBuilder: (context) =>
+            deviceOptionSelectedItems(context, field.id, options),
         onChanged: (v) {
           if (v != null) setState(() => onChanged(v));
         },
@@ -966,12 +968,14 @@ class _EditDeviceScreenState extends ConsumerState<EditDeviceScreen> {
           labelText: field.name + (field.isRequired ? ' *' : ''),
           border: const OutlineInputBorder(),
         ),
-        items: optionsWithCurrent(effectiveDropdownOptions(field), _dropdownValues[field.id]).map((option) {
-          return DropdownMenuItem<String>(
-            value: option,
-            child: Text(option),
-          );
-        }).toList(),
+        isExpanded: true,
+        items: deviceOptionItems(field.id,
+            optionsWithCurrent(effectiveDropdownOptions(field), _dropdownValues[field.id])),
+        selectedItemBuilder: (context) => deviceOptionSelectedItems(
+            context,
+            field.id,
+            optionsWithCurrent(
+                effectiveDropdownOptions(field), _dropdownValues[field.id])),
         onChanged: (value) {
           setState(() {
             _dropdownValues[field.id] = value;
